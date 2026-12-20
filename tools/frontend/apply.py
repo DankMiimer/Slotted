@@ -52,6 +52,7 @@ def apply(source):
     content=change(content,'\tvirtual void update(int deltaTime) override;','''\tvirtual void update(int deltaTime) override;
     bool input(InputConfig* config, Input input) override;
     void moveSlotCursor(int direction);
+    void moveSlotPage(int direction);
     void onShow() override;
     void onHide() override;
     std::vector<HelpPrompt> getHelpPrompts() override;
@@ -74,7 +75,7 @@ def apply(source):
     edits[path]=content
     path='es-app/src/views/gamelist/CarouselGameListView.cpp'
     content=original(source,path)
-    content=change(content,'#include "GameNameFormatter.h"','#include "GameNameFormatter.h"\n#include "components/SlotLaunchGuard.h"\n#include "components/SlotRoomRoutes.h"\n#include "SlotRoomTiming.h"\n#include <fstream>')
+    content=change(content,'#include "GameNameFormatter.h"','#include "GameNameFormatter.h"\n#include "components/SlotLaunchGuard.h"\n#include "components/SlotRoomRoutes.h"\n#include "components/SlotControls.h"\n#include "components/SlotDisplayProfile.h"\n#include "SlotRoomTiming.h"\n#include <fstream>')
     content=change(content,'mDetails(this, &mList, mWindow, DetailedContainer::DetailedView)','mDetails(this, &mList, mWindow, DetailedContainer::DetailedView), mSlot(window,mRoot->getSystem()->getName())')
     content=change(content,'\taddChild(&mList);','\taddChild(&mList);\n    addChild(&mSlot);')
     content=change(content,'\tmList.applyTheme(theme, getName(), "gamecarousel", ThemeFlags::ALL);','''\tmList.applyTheme(theme, getName(), "gamecarousel", ThemeFlags::ALL);
@@ -89,8 +90,8 @@ def apply(source):
     if(mSlotEnabled) {
         mSlot.highlight(getCursor());
         std::vector<FileData*> games;
-        for(auto* object:mList.slotObjects())games.push_back(static_cast<FileData*>(object));
-        mSlot.browse(games,getCursor());
+        for(auto* object:mList.slotObjects(slot::shelfPageSize()))games.push_back(static_cast<FileData*>(object));
+        mSlot.browse(games,getCursor(),mList.getCursorIndex(),mList.size());
         for(auto extra:mThemeExtras)if(!mSlot.hasTabletop() && extra->getTag()=="slot-browse-console") {
             auto* image=dynamic_cast<ImageComponent*>(extra);
             if(image)image->setImage(SlotPresentation::browseImage(getCursor()));
@@ -166,6 +167,9 @@ void CarouselGameListView::onHide() {
 bool CarouselGameListView::input(InputConfig* config,Input event) {
     if(mSlotEnabled) {
         if(event.value)mList.resetSlotIdle();
+        const bool dual=slot::dualDisplayRequested();
+        const bool previousPage=config->isMappedTo("pageup",event)||(dual&&config->isMappedTo("leftshoulder",event));
+        const bool nextPage=config->isMappedTo("pagedown",event)||(dual&&config->isMappedTo("rightshoulder",event));
         if(mSlot.hasTabletop()) {
             // One Back press has one owner: a held/repeated B cannot close TV
             // controls, then eject, then leave the room on the same press.
@@ -213,6 +217,20 @@ bool CarouselGameListView::input(InputConfig* config,Input event) {
                 }
                 return true;
             }
+            // A controller without stick clicks (no l3/r3): Select+L1 inspects and Select+R1 is
+            // the camera, the Select chord the R3 camera already uses.
+            if(mSlotSelectHeld && !slot::maps(config,"l3") && previousPage) {
+                if(event.value){mSlotSelectUsed=true;if(mSlot.inspect(true)){mList.stopScrolling();mSlotSpin[0]=mSlotSpin[1]=0;updateHelpPrompts();}}
+                return true;
+            }
+            if(mSlotSelectHeld && !slot::maps(config,"r3") && nextPage) {
+                if(event.value){
+                    mSlotSelectUsed=true;
+                    if(mSlot.roomControls()){mSlot.controlTV(false);mSlotDirectionHeld=0;mSlotHeldAxes[0]=mSlotHeldAxes[1]=0;}
+                    mSlot.cycleCamera();mList.stopScrolling();updateHelpPrompts();
+                }
+                return true;
+            }
             if(config->isMappedTo("l3",event)) {
                 if(event.value && mSlot.inspect(true)){mList.stopScrolling();mSlotSpin[0]=mSlotSpin[1]=0;updateHelpPrompts();}
                 return true;
@@ -235,7 +253,11 @@ bool CarouselGameListView::input(InputConfig* config,Input event) {
             }
             if(mSlot.roomControls() && config->isMappedTo(BUTTON_OK,event) && (mSlot.tvSelected()||mSlot.tvControls())) {
                 if(!event.value)mSlotConfirmHeld=false;
-                else if(!mSlotConfirmHeld){mSlotConfirmHeld=true;if(mSlot.tableReady()){mSlot.controlTV(true);updateHelpPrompts();}}
+                else if(!mSlotConfirmHeld){mSlotConfirmHeld=true;if(mSlot.tableReady()){mSlot.controlTV(true,getCursor());updateHelpPrompts();}}
+                return true;
+            }
+            if(dual&&!mSlot.tvSelected()&&!mSlotSelectHeld&&(previousPage||nextPage)) {
+                if(event.value&&mSlot.navigationReady())moveSlotPage(nextPage?1:-1);
                 return true;
             }
             if(config->isMappedTo(BUTTON_BACK,event) && (mSlotFullCarousel || mSlot.state.preparing())) {
@@ -282,8 +304,8 @@ bool CarouselGameListView::input(InputConfig* config,Input event) {
             }
             return true;
         }
-        if((mSlot.hasScene() || (mSlot.roomControls()&&mSlot.tvControls())) && (config->isMappedLike("pageup",event) || config->isMappedLike("pagedown",event))) {
-            if(event.value)mSlot.page(config->isMappedLike("pagedown",event)?1:-1);
+        if((mSlot.hasScene() || (mSlot.roomControls()&&mSlot.tvControls())) && (previousPage||nextPage)) {
+            if(event.value)mSlot.page(nextPage?1:-1);
             return true;
         }
     }
@@ -293,15 +315,24 @@ bool CarouselGameListView::input(InputConfig* config,Input event) {
 void CarouselGameListView::moveSlotCursor(int direction) {
     if(!mSlot.navigationReady()||mList.size()==0)return;
     if(mSlot.tvControls()){mSlot.page(direction>0?1:-1);return;}
-    const int first=(mList.getCursorIndex()/12)*12;
+    const int pageSize=slot::shelfPageSize();
+    const int first=(mList.getCursorIndex()/pageSize)*pageSize;
     const int next=mSlot.spatialSelection(direction);
     if(next>=0 && first+next<mList.size())mList.setCursorIndex(first+next);
-    else if(next==slot_navigation::noTarget&&!mSlot.tvSelected()) {
-        int page=first+(direction>0?12:-12);
-        if(page<0)page=((mList.size()-1)/12)*12;else if(page>=mList.size())page=0;
-        if(page!=first){const int entry=mSlot.spatialEdgeEntry(direction,std::min(12,mList.size()-page));if(entry>=0)mList.setCursorIndex(page+entry);}
-    }
+    else if(next==slot_navigation::noTarget&&!mSlot.tvSelected())moveSlotPage(direction);
     updateHelpPrompts();
+}
+
+void CarouselGameListView::moveSlotPage(int direction) {
+    if(mList.size()==0)return;
+    const int pageSize=slot::shelfPageSize();
+    const int first=(mList.getCursorIndex()/pageSize)*pageSize;
+    int page=first+(direction>0?pageSize:-pageSize);
+    if(page<0)page=((mList.size()-1)/pageSize)*pageSize;
+    else if(page>=mList.size())page=0;
+    if(page==first)return;
+    const int entry=mSlot.spatialEdgeEntry(direction,std::min(pageSize,mList.size()-page));
+    if(entry>=0){mList.setCursorIndex(page+entry);updateHelpPrompts();}
 }
 
 bool CarouselGameListView::queueSlotLaunch(FileData* game,const LaunchGameOptions& options,Vector3f center) {
@@ -318,9 +349,11 @@ std::vector<HelpPrompt> CarouselGameListView::getHelpPrompts() {
         if(mSlot.hasTabletop()) {
             if(mSlot.inspectionOpen())return {HelpPrompt("up/down/left/right","TURN"),HelpPrompt(BUTTON_BACK,"PUT BACK")};
             for(auto& prompt:prompts)if(prompt.first==BUTTON_OK)prompt.second="INSERT / PLAY";
-            prompts.push_back(HelpPrompt("r3",mSlot.roomControls()?"CAMERA":mSlotFullCarousel?"TABLETOP":"CAROUSEL"));
-            prompts.push_back(HelpPrompt("l3","INSPECT"));
-            for(auto& prompt:prompts)if(prompt.first=="select")prompt.second=mSlot.roomControls()?"OPTIONS / HOLD FAVOURITES":"OPTIONS / HOLD + R3 CAMERA";
+            const bool slotClicks=slot::anyMaps("r3");
+            if(slotClicks)prompts.push_back(HelpPrompt("r3",mSlot.roomControls()?"CAMERA":mSlotFullCarousel?"TABLETOP":"CAROUSEL"));
+            else prompts.push_back(HelpPrompt("r","SELECT + R1 CAMERA"));
+            prompts.push_back(slot::anyMaps("l3")?HelpPrompt("l3","INSPECT"):HelpPrompt("l","SELECT + L1 INSPECT"));
+            for(auto& prompt:prompts)if(prompt.first=="select")prompt.second=mSlot.roomControls()?"OPTIONS / HOLD FAVOURITES":slotClicks?"OPTIONS / HOLD + R3 CAMERA":"OPTIONS / HOLD FAVOURITES";
             if(mSlot.roomControls())for(auto&prompt:prompts){
                 if(prompt.first=="left/right"){prompt.first="up/down/left/right";prompt.second="BROWSE";}
                 if(prompt.first==BUTTON_OK)prompt.second=mSlot.tvSelected()?"TV CONTROLS":"INSERT / PLAY";
@@ -336,11 +369,29 @@ std::vector<HelpPrompt> CarouselGameListView::getHelpPrompts() {
     edits[path]=content
     path='es-app/src/views/ViewController.cpp'
     content=original(source,path)
-    content=change(content,'#include "views/ViewController.h"','#include "views/ViewController.h"\n#include "views/gamelist/CarouselGameListView.h"\n#include "components/SlotScenePreview.h"\n#include "components/SlotThemeRoot.h"\n#include "components/SlotRoomHost.h"\n#include "components/SlotRoomSession.h"\n#include "components/SlotRoomRoutes.h"\n#include "SlotRoomTiming.h"')
+    content=change(content,'#include "views/ViewController.h"','#include "views/ViewController.h"\n#include "views/gamelist/CarouselGameListView.h"\n#include "components/SlotScenePreview.h"\n#include "components/SlotThemeRoot.h"\n#include "components/SlotRoomHost.h"\n#include "components/SlotRoomSession.h"\n#include "components/SlotRoomRoutes.h"\n#include "components/SlotDisplayProfile.h"\n#include "SlotRoomTiming.h"')
     content=change(content,'ViewController::~ViewController()\n{','ViewController::~ViewController()\n{\n    SlotPresentation::shutdownTabletop();')
     # Diagnostic probes (inert unless SLOT_SCENE_ROOMLOG is set).
     content=change(content,'void ViewController::goToSystemView(SystemData* system, bool forceImmediate)\n{','void ViewController::goToSystemView(SystemData* system, bool forceImmediate)\n{\n    SlotRoomProbe slotProbe("vc-goToSystemView");')
     content=change(content,'void ViewController::reloadAll(Window* window, bool reloadTheme)\n{','void ViewController::reloadAll(Window* window, bool reloadTheme)\n{\n    SlotRoomProbe slotProbe("vc-reloadAll");')
+    content=change(content,'\tbool preloadUI = Settings::getInstance()->getBool("PreloadUI");\n\tif (!preloadUI)\n\t\treturn;','''    bool preloadUI = Settings::getInstance()->getBool("PreloadUI");
+    if (!preloadUI)
+    {
+        if (!slot::roomControls() || !slot::dualDisplayRequested() || slot::scenePreviewActive())
+            return;
+        // Build the shelves during startup, while the room is still opening.
+        // This is the normal main-thread view cache, with the current filters.
+        SlotStartupProbe probe("slotted-shelf-views");
+        for (auto* system : SystemData::sSystemVector)
+        {
+            if (!system->isVisible() || system->isGroupChildSystem() || system->isCollection() ||
+                slot::roomModel(system->getName()).empty())
+                continue;
+            if (system->getTheme()->getElement("gamecarousel", "slot-capability", "text"))
+                getGameListView(system);
+        }
+        return;
+    }''')
     content=change(content,'std::shared_ptr<IGameListView> ViewController::getGameListView(SystemData* system, bool loadIfnull, const std::function<void()>& createAsPopupAndSetExitFunction)\n{','std::shared_ptr<IGameListView> ViewController::getGameListView(SystemData* system, bool loadIfnull, const std::function<void()>& createAsPopupAndSetExitFunction)\n{\n    const std::string slotLabel=std::string("vc-getGameListView:")+(system?system->getName():std::string());SlotRoomProbe slotProbe(slotLabel.c_str());')
     content=change(content,'void ViewController::goToGameList(SystemData* system, bool forceImmediate)\n{','''void ViewController::goToGameList(SystemData* system, bool forceImmediate)
 {
@@ -445,23 +496,48 @@ std::vector<HelpPrompt> CarouselGameListView::getHelpPrompts() {
     edits[path]=content
     path='es-app/src/main.cpp'
     content=original(source,path)
-    content=change(content,'static bool enable_startup_game = true;','#include "components/SlotScenePreview.h"\n#include "components/SlotThemeRoot.h"\n#include "components/SlotRoomHost.h"\nstatic bool enable_startup_game = true;')
+    content=change(content,'static bool enable_startup_game = true;','#include "components/SlotScenePreview.h"\n#include "components/SlotThemeRoot.h"\n#include "components/SlotRoomHost.h"\n#include "components/SlotTabletop.h"\nstatic bool enable_startup_game = true;')
+    content=change(content,'\tImageIO::loadImageCache();','\tslot_tabletop_startup_mark("library-begin");\n\t{ SlotStartupProbe probe("image-cache");ImageIO::loadImageCache(); }')
+    content=change(content,'#include "components/SlotTabletop.h"','#include "components/SlotTabletop.h"\n#include "SlotRoomTiming.h"')
+    content=change(content,'#ifdef KNULLI\n\tApiSystem::getInstance()->callBatoceraPreGameListsHook();','\tslot_tabletop_startup_mark("library-end");\n#ifdef KNULLI\n\tApiSystem::getInstance()->callBatoceraPreGameListsHook();')
     # Subscribe to watcher changes before their first checks (5 s after this),
     # so the room's status seed never waits on the watcher thread's lock.
     content=change(content,'NetworkThread* nthread = new NetworkThread(&window);','NetworkThread* nthread = new NetworkThread(&window);\n\tslot::roomStartup();')
     content=change(content,'if(enable_startup_game) {','if(enable_startup_game && !slot::scenePreviewActive() && !slot::roomControls()) {')
     content=change(content,'bool splashScreen = Settings::getInstance()->getBool("SplashScreen");','bool splashScreen = slot::roomControls() || Settings::getInstance()->getBool("SplashScreen");')
+    content=change(content,'\t\tRenderer::swapBuffers();\n\n\t\tLog::flush();','\t\t{ SlotRoomStage swapStage(SlotRoomStage::Swap);Renderer::swapBuffers(); }\n\n\t\tLog::flush();')
+    edits[path]=content
+    # Coarse startup spans only; no per-ROM logging or changed loading semantics.
+    path='es-app/src/SystemData.cpp'
+    content=original(source,path)
+    content=change(content,'#include "SystemData.h"','#include "SystemData.h"\n#include "SlotRoomTiming.h"')
+    content=change(content,'\tmBindableRandom = nullptr;','\tSlotStartupProbe systemProbe("system",getName());\n\tmBindableRandom = nullptr;')
+    content=change(content,'\t\t\tpopulateFolder(mRootFolder, fileMap, depth);','\t\t\t{ SlotStartupProbe probe("enumerate",getName());populateFolder(mRootFolder, fileMap, depth); }')
+    content=change(content,'\t\tif (!Settings::IgnoreGamelist())\n\t\t\tparseGamelist(this, fileMap);','\t\tif (!Settings::IgnoreGamelist())\n\t\t{ SlotStartupProbe probe("gamelist",getName());parseGamelist(this, fileMap); }')
+    content=change(content,'\t\tif (Settings::PreloadMedias())\n\t\t\tgetSaveStateRepository();','\t\tif (Settings::PreloadMedias())\n\t\t{ SlotStartupProbe probe("savestate-index",getName());getSaveStateRepository(); }')
+    content=change(content,'bool SystemData::loadConfig(Window* window)\n{','bool SystemData::loadConfig(Window* window)\n{\n    SlotStartupProbe configProbe("systems-config");')
+    content=change(content,'void SystemData::loadTheme()\n{','void SystemData::loadTheme()\n{\n    SlotStartupProbe themeProbe("theme",getName());')
+    content=change(content,'SystemData* SystemData::loadSystem(pugi::xml_node system, bool fullMode)\n{','SystemData* SystemData::loadSystem(pugi::xml_node system, bool fullMode)\n{\n    SlotStartupProbe loadProbe("load-system",system.child("name").text().get());')
+    content=change(content,'\t\tpThreadPool->queueWorkItem([] { CollectionSystemManager::get()->loadCollectionSystems(); });','\t\tpThreadPool->queueWorkItem([] { SlotStartupProbe probe("collections-load","worker");CollectionSystemManager::get()->loadCollectionSystems(); });')
+    content=change(content,'if (pThreadPool != NULL)\n\t{\n\t\tif (window != NULL)','if (pThreadPool != NULL)\n\t{\n        SlotStartupProbe waitProbe("system-workers");\n\t\tif (window != NULL)')
+    content=change(content,'\t\tCollectionSystemManager::get()->loadCollectionSystems();','\t\t{ SlotStartupProbe probe("collections-load","main");CollectionSystemManager::get()->loadCollectionSystems(); }')
+    content=change(content,'\t\tCollectionSystemManager::get()->updateSystemsList();','\t\t{ SlotStartupProbe probe("collections-update");CollectionSystemManager::get()->updateSystemsList(); }')
+    content=change(content,'\t\tcreateGroupedSystems();','\t\t{ SlotStartupProbe probe("groups");createGroupedSystems(); }')
+    content=change(content,'\t\t\t\tViewController::get()->onThemeChanged(theme);','\t\t\t\t{ SlotStartupProbe probe("theme-notify");ViewController::get()->onThemeChanged(theme); }')
     edits[path]=content
     path='es-core/src/Window.h'
     content=original(source,path)
-    content=change(content,'\tvoid render();\n','\tvoid render();\n\tvoid renderContents(); // ordinary GUI stack, optionally on the room TV\n')
+    content=change(content,'\tvoid render();\n','\tvoid render();\n\tvoid renderContents(); // ordinary GUI stack, optionally on the room TV\n\tvoid suppressHelpPrompts() { mRenderedHelpPrompts = true; }\n')
     edits[path]=content
     path='es-core/src/Window.cpp'
     content=original(source,path)
     content=change(content,'#include "Window.h"','#include "Window.h"\n#include "SlotRoomTiming.h"')
+    # Diagnostic return-step marks inside Window::init (only while a game return is traced).
+    content=change(content,'\tif (initInputManager)\n\t\tInputManager::getInstance()->init();\n\n\tResourceManager::getInstance()->reloadAll();','\tslotReturnStep("renderer-init");\n\tslotRoomRendererReady();\n\tif (initInputManager)\n\t\tInputManager::getInstance()->init();\n\tslotReturnStep("input-init");\n\n\tResourceManager::getInstance()->reloadAll();\n\tslotReturnStep("resources-reload");')
     # Diagnostic only: splits room frame-log stalls into input/update time.
     content=change(content,'void Window::input(InputConfig* config, Input input)\n{','void Window::input(InputConfig* config, Input input)\n{\n    SlotRoomStage slotStage(SlotRoomStage::Input);')
     content=change(content,'void Window::update(int deltaTime)\n{','void Window::update(int deltaTime)\n{\n    SlotRoomStage slotStage(SlotRoomStage::Update);')
+    content=change(content,'void Window::renderHelpPromptsEarly(const Transform4x4f& transform)\n{','void Window::renderHelpPromptsEarly(const Transform4x4f& transform)\n{\n    if(mRenderedHelpPrompts)return;')
     content=change(content,'void Window::render()\n{\n\tTransform4x4f transform','''bool slotRoomRenderWindow(Window* window);
 void Window::render()
 {
@@ -507,7 +583,7 @@ void Window::renderSplashScreen(std::string text, float percent, float opacity)
     content=original(source,path)
     content=change(content,'\tauto pathLookup = ICON_PATH_MAP.find(name);','''    const auto slotTheme=Settings::getInstance()->getString("ThemeSet");
     if((slotTheme=="Slotted"||slotTheme=="slotted")&&(std::string(name)=="r3"||std::string(name)=="l3")){
-        const auto file="/userdata/themes/"+slotTheme+"/_tv/help-"+name+".svg";
+        const auto file=Paths::getUserThemesPath()+"/"+slotTheme+"/_tv/help-"+name+".svg";
         if(ResourceManager::getInstance()->fileExists(file)){auto tex=TextureResource::get(file);mIconCache[name]=tex;return tex;}
     }
 \tauto pathLookup = ICON_PATH_MAP.find(name);''')
@@ -520,9 +596,10 @@ void Window::renderSplashScreen(std::string text, float percent, float opacity)
     void setSlotScene(bool scene) {mSlotScene=scene;}
     void resetSlotIdle() {mSlotIdleTime=0;}
     float slotIdleOffset() const;
-    std::vector<IBindable*> slotObjects() {
-        std::vector<IBindable*> result;int first=(getCursorIndex()/12)*12;
-        for(int i=first;i<std::min(first+12,size());i++)result.push_back(mEntries[i].object);
+    std::vector<IBindable*> slotObjects(int pageSize) {
+        const int first=(getCursorIndex()/pageSize)*pageSize;
+        std::vector<IBindable*> result;
+        for(int i=first;i<std::min(first+pageSize,size());i++)result.push_back(mEntries[i].object);
         return result;
     }''')
     content=change(content,'\tbool mDisable;','''\tbool mDisable;
@@ -643,7 +720,7 @@ bool VideoVlcComponent::bindSlotFrame(float* sourceBounds) {
     edits[path]=content
     path='es-app/CMakeLists.txt'
     content=original(source,path)
-    content=change(content,'set(ES_SOURCES','set(ES_SOURCES\n    ${CMAKE_CURRENT_SOURCE_DIR}/src/components/SlotRoomRoutes.cpp\n    ${CMAKE_CURRENT_SOURCE_DIR}/src/components/SlotHome.cpp\n    ${CMAKE_CURRENT_SOURCE_DIR}/src/components/SlotRoomHost.cpp\n    ${CMAKE_CURRENT_SOURCE_DIR}/src/components/SlotPresentation.cpp\n    ${CMAKE_CURRENT_SOURCE_DIR}/src/components/SlotTabletop.cpp\n    ${CMAKE_CURRENT_SOURCE_DIR}/src/components/SlotNative.c')
+    content=change(content,'set(ES_SOURCES','set(ES_SOURCES\n    ${CMAKE_CURRENT_SOURCE_DIR}/src/components/SlotRoomRoutes.cpp\n    ${CMAKE_CURRENT_SOURCE_DIR}/src/components/SlotHome.cpp\n    ${CMAKE_CURRENT_SOURCE_DIR}/src/components/SlotRoomHost.cpp\n    ${CMAKE_CURRENT_SOURCE_DIR}/src/components/SlotFramePacer.cpp\n    ${CMAKE_CURRENT_SOURCE_DIR}/src/components/SlotPresentation.cpp\n    ${CMAKE_CURRENT_SOURCE_DIR}/src/components/SlotTabletop.cpp\n    ${CMAKE_CURRENT_SOURCE_DIR}/src/components/SlotPngDecode.cpp\n    ${CMAKE_CURRENT_SOURCE_DIR}/src/components/SlotNative.c')
     # Adapt private copies of the existing scene renderer. The standalone helper
     # and its accepted mechanics keep their existing choreography.
     scene=source/'es-app/src/components/slot-scene'
@@ -733,8 +810,118 @@ static double psx_depth(PsxVec a) {a=slot_camera_point(a);return a.y*sin(PSX_PHI
     # As soon as a game exits, the room starts decoding the table/TV it reopens next.
     path='es-app/src/FileData.cpp'
     content=original(source,path)
-    content=change(content,'#include "FileData.h"','#include "FileData.h"\n#include "components/SlotRoomHost.h"')
+    content=change(content,'#include "FileData.h"','#include "FileData.h"\n#include "components/SlotRoomHost.h"\n#include "SlotRoomTiming.h"')
     content=change(content,'\tint exitCode = process.run();','\tint exitCode = process.run();\n\tslot::roomGameEnded();')
+    # Diagnostic return-step marks (inert unless SLOT_SCENE_STREAMLOG is set).
+    content=change(content,'\tScripting::fireEvent("game-end");','\tslotReturnStep("savestates");\n\tScripting::fireEvent("game-end");\n\tslotReturnStep("game-end-event");')
+    content=change(content,'\tQuickResume::postLaunchConditionalClean();','\tQuickResume::postLaunchConditionalClean();\n\tslotReturnStep("quick-resume");')
+    content=change(content,'\telse\n\t\twindow->init(hideWindow);\n','\telse\n\t\twindow->init(hideWindow);\n\tslotReturnStep("window-init");\n')
+    content=change(content,'\tAudioManager::getInstance()->init();\n\n\twindow->normalizeNextUpdate();','\tAudioManager::getInstance()->init();\n\tslotReturnStep("volume-audio-init");\n\n\twindow->normalizeNextUpdate();')
+    content=change(content,'\twindow->reactivateGui();','\tslotReturnStep("metadata-collections");\n\twindow->reactivateGui();\n\tslotReturnStep("reactivate-gui");')
+    content=change(content,'\telse\n\t\tAudioManager::getInstance()->playRandomMusic();','\telse\n\t\tAudioManager::getInstance()->playRandomMusic();\n\tslotReturnStep("music");')
+    edits[path]=content
+    # After a game every font re-rasterised all of its glyphs with FreeType and uploaded each one
+    # with its own call (~30 ms per font, ~0.7 s for 21 fonts on the RG34XXSP). Keep a CPU copy of
+    # each font texture, written with the same rows whenever a glyph is first uploaded, and after a
+    # game upload that copy once per texture: identical texels (GL_ALPHA under USE_OPENGLES_20, zero
+    # outside glyphs) without FreeType. Each texture's last glyph goes through the stock call again
+    # so the renderer's record of the texture (type, last update size) also ends as before.
+    path='es-core/src/resources/Font.h'
+    content=original(source,path)
+    content=change(content,'''\t\tVector2i writePos;
+\t\tint rowHeight;
+''','''\t\tVector2i writePos;
+\t\tint rowHeight;
+
+\t\t// Slotted: CPU copy of the glyph rows uploaded to this texture (empty until the first one,
+\t\t// only with the GLES 2.0 renderer); see Font::rebuildTextures.
+\t\tstd::vector<unsigned char> slotAlpha;
+\t\tbool slotExact = true;
+''')
+    edits[path]=content
+    path='es-core/src/resources/Font.cpp'
+    content=original(source,path)
+    content=change(content,'#include "resources/Font.h"\n','#include "resources/Font.h"\n#if defined(USE_OPENGLES_20)\n#include <GLES2/gl2.h>\n#include <cstdlib>\n#include <cstring>\n#include <map>\n#include <vector>\n#endif\n')
+    content=change(content,'FT_Library Font::sLibrary = NULL;\n','''FT_Library Font::sLibrary = NULL;
+
+#if defined(USE_OPENGLES_20)
+// Slotted: SLOT_FONT_BATCH=0 keeps no texture copies and the stock rebuild (same-binary A/B only).
+static bool slotFontBatch()
+{
+\tstatic const bool batch = !(getenv("SLOT_FONT_BATCH") && strcmp(getenv("SLOT_FONT_BATCH"), "0") == 0);
+\treturn batch;
+}
+#endif
+''')
+    content=change(content,'''\t// upload glyph bitmap to texture
+\tif (glyphSize.x() > 0 && glyphSize.y() > 0)
+\t\tRenderer::updateTexture(tex->textureId, Renderer::Texture::ALPHA, cursor.x(), cursor.y(), glyphSize.x(), glyphSize.y(), g->bitmap.buffer);
+''','''\t// upload glyph bitmap to texture
+\tif (glyphSize.x() > 0 && glyphSize.y() > 0)
+\t{
+\t\tRenderer::updateTexture(tex->textureId, Renderer::Texture::ALPHA, cursor.x(), cursor.y(), glyphSize.x(), glyphSize.y(), g->bitmap.buffer);
+#if defined(USE_OPENGLES_20)
+\t\t// Slotted: the same tightly packed rows into the texture's copy. A glyph without a bitmap
+\t\t// or outside the texture leaves that texture on the stock rebuild.
+\t\tif (slotFontBatch() && tex->slotExact)
+\t\t{
+\t\t\tconst int w = glyphSize.x(), h = glyphSize.y();
+\t\t\tif (g->bitmap.buffer == nullptr || cursor.x() < 0 || cursor.y() < 0 || cursor.x() + w > tex->textureSize.x() || cursor.y() + h > tex->textureSize.y())
+\t\t\t{
+\t\t\t\ttex->slotExact = false;
+\t\t\t\tstd::vector<unsigned char>().swap(tex->slotAlpha);
+\t\t\t}
+\t\t\telse
+\t\t\t{
+\t\t\t\tif (tex->slotAlpha.empty())
+\t\t\t\t\ttex->slotAlpha.assign((size_t)tex->textureSize.x() * tex->textureSize.y(), 0);
+\t\t\t\tfor (int y = 0; y < h; y++)
+\t\t\t\t\tmemcpy(&tex->slotAlpha[(size_t)(cursor.y() + y) * tex->textureSize.x() + cursor.x()], g->bitmap.buffer + (size_t)y * w, w);
+\t\t\t}
+\t\t}
+#endif
+\t}
+''')
+    content=change(content,'''\t// reupload the texture data
+\tfor(auto it = mGlyphMap.cbegin(); it != mGlyphMap.cend(); it++)
+\t{
+''','''\t// reupload the texture data
+#if defined(USE_OPENGLES_20)
+\t// Slotted: a texture with an exact copy uploads it once, then its last glyph (in this loop's
+\t// order) once more through the stock call with the same bytes; see getGlyph.
+\tstd::map<FontTexture*, const Glyph*> slotLast;
+\tif (slotFontBatch())
+\t{
+\t\tfor (auto& entry : mGlyphMap)
+\t\t\tif (entry.second->texture->textureId != 0 && entry.second->texture->slotExact && !entry.second->texture->slotAlpha.empty())
+\t\t\t\tslotLast[entry.second->texture] = entry.second;
+\t\tfor (auto& entry : slotLast)
+\t\t{
+\t\t\tFontTexture* tex = entry.first;
+\t\t\tconst Glyph* glyph = entry.second;
+\t\t\tRenderer::bindTexture(tex->textureId);
+\t\t\tglTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tex->textureSize.x(), tex->textureSize.y(), GL_ALPHA, GL_UNSIGNED_BYTE, tex->slotAlpha.data());
+\t\t\tconst int w = glyph->glyphSize.x(), h = glyph->glyphSize.y();
+\t\t\tstd::vector<unsigned char> alpha(w > 0 && h > 0 ? (size_t)w * h : 0);
+\t\t\tfor (int y = 0; y < h && !alpha.empty(); y++)
+\t\t\t\tmemcpy(&alpha[(size_t)y * w], &tex->slotAlpha[(size_t)(glyph->cursor.y() + y) * tex->textureSize.x() + glyph->cursor.x()], w);
+\t\t\tRenderer::updateTexture(tex->textureId, Renderer::Texture::ALPHA, glyph->cursor.x(), glyph->cursor.y(), w, h, alpha.empty() ? nullptr : alpha.data());
+\t\t}
+\t}
+#endif
+\tfor(auto it = mGlyphMap.cbegin(); it != mGlyphMap.cend(); it++)
+\t{
+#if defined(USE_OPENGLES_20)
+\t\tif (slotLast.count(it->second->texture))
+\t\t\tcontinue;
+#endif
+''')
+    edits[path]=content
+    # Diagnostic: per-item cost of the post-game resource reload (only while a return is traced).
+    path='es-core/src/resources/ResourceManager.cpp'
+    content=original(source,path)
+    content=change(content,'#include "ResourceManager.h"','#include "ResourceManager.h"\n#include "SlotRoomTiming.h"\n#include <chrono>\n#include <typeinfo>')
+    content=change(content,'\t\t\t\tinfo->data.lock()->reload();','\t\t\t\tauto slotItem = info->data.lock();const auto slotBegan = std::chrono::steady_clock::now();\n\t\t\t\tslotItem->reload();\n\t\t\t\tslotReloadNote(typeid(*slotItem).name(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - slotBegan).count());')
     edits[path]=content
     # Diagnostic probes for stock settings menus (inert unless SLOT_SCENE_ROOMLOG is set).
     path='es-app/src/guis/GuiSettings.cpp'
@@ -743,6 +930,29 @@ static double psx_depth(PsxVec a) {a=slot_camera_point(a);return a.y*sin(PSX_PHI
     content=change(content,'void GuiSettings::save()\n{','void GuiSettings::save()\n{\n    SlotRoomProbe slotProbe("settings-save");')
     content=change(content,'\tif (mOnFinalizeFunc != nullptr)\n\t\tmOnFinalizeFunc();','\tif (mOnFinalizeFunc != nullptr)\n\t{\n\t\tSlotRoomProbe slotProbe("settings-finalize");\n\t\tmOnFinalizeFunc();\n\t}')
     edits[path]=content
+    if __package__:
+        from .status_patch import edits as status_edits
+    else:
+        from status_patch import edits as status_edits
+    edits.update(status_edits(source,original,change))
+    if __package__:
+        from .idle_patch import edits as idle_edits
+    else:
+        from idle_patch import edits as idle_edits
+    edits.update(idle_edits(source,edits,original,change))
+    if __package__:
+        from .room_paint_patch import edits as room_paint_edits
+    else:
+        from room_paint_patch import edits as room_paint_edits
+    edits.update(room_paint_edits(source,edits,original,change))
+    if __package__:
+        from .rocknix_patch import paths as rocknix_paths, menu as rocknix_menu
+    else:
+        from rocknix_patch import paths as rocknix_paths, menu as rocknix_menu
+    edits['es-core/src/Paths.cpp']=rocknix_paths(source,original,change)
+    edits['es-app/src/guis/GuiMenu.cpp']=rocknix_menu(source,edits,original,change)
+    if '#include "Paths.h"' not in edits['es-core/src/components/HelpComponent.cpp']:
+        edits['es-core/src/components/HelpComponent.cpp']='#include "Paths.h"\n'+edits['es-core/src/components/HelpComponent.cpp']
     for path,content in edits.items():
         destination=source/path
         if not destination.exists() or destination.read_text(encoding='utf-8',errors='surrogateescape')!=content:

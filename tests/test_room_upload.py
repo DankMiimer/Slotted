@@ -47,6 +47,19 @@ class RoomUploadTests(unittest.TestCase):
             bad=copy.deepcopy(request);bad.update(changes)
             with self.subTest(changes=changes),self.assertRaises(ValueError):device.check_request(bad)
 
+    def test_optional_pixel_cache_ships_with_original_runtime_texture(self):
+        p=room.default_room()
+        with tempfile.TemporaryDirectory() as temporary,patch.object(upload,'BUILD',Path(temporary)),patch.object(upload,'theme_slot',return_value=Path(temporary)/'missing'):
+            for model in p['tables']:
+                folder=Path(temporary)/'assets'/model;folder.mkdir(parents=True)
+                for name in ['albedo.png','albedo.png.sqoi','model.mesh','source.glb','archive.zip']:
+                    (folder/name).write_bytes(name.encode())
+            files=upload.dependencies(p)
+            for model in p['tables']:
+                for name in ['albedo.png','albedo.png.sqoi','model.mesh']:
+                    self.assertIn('_slot/tabletop/'+model+'/'+name,files)
+            self.assertFalse(any(path.suffix in ('.glb','.zip') for path in files.values()))
+
     def test_batch_keeps_room_and_home_native_extensions_and_sources(self):
         profiles=self.profiles()
         with tempfile.TemporaryDirectory() as temporary,patch.object(upload,'BUILD',Path(temporary)),patch.object(upload.Uploads,'worker') as worker:

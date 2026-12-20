@@ -1,0 +1,245 @@
+{
+  "version": 1,
+  "system": "snes",
+  "tv": "pvm",
+  "viewport": {
+    "width": 640,
+    "height": 960
+  },
+  "camera": {
+    "position": [
+      0,
+      45,
+      1900
+    ],
+    "target": [
+      0,
+      -64,
+      0
+    ],
+    "fov": 36
+  },
+  "objects": {
+    "table": {
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ]
+    },
+    "tv": {
+      "position": [
+        0,
+        0,
+        30
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ]
+    },
+    "status": {
+      "position": [
+        0,
+        336.5,
+        177
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ]
+    },
+    "console": {
+      "position": [
+        0,
+        -144.00000095367432,
+        20
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ]
+    },
+    "cart0": {
+      "position": [
+        -210.0,
+        -290.96311807632446,
+        100
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ]
+    },
+    "cart1": {
+      "position": [
+        -70.0,
+        -290.96311807632446,
+        100
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ]
+    },
+    "cart2": {
+      "position": [
+        70.0,
+        -290.96311807632446,
+        100
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ]
+    },
+    "cart3": {
+      "position": [
+        210.0,
+        -290.96311807632446,
+        100
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ]
+    },
+    "cart4": {
+      "position": [
+        -210.0,
+        -470.96311807632446,
+        100
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ]
+    },
+    "cart5": {
+      "position": [
+        -70.0,
+        -470.96311807632446,
+        100
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ]
+    },
+    "cart6": {
+      "position": [
+        70.0,
+        -470.96311807632446,
+        100
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ]
+    },
+    "cart7": {
+      "position": [
+        210.0,
+        -470.96311807632446,
+        100
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "table": {
+    "model": "tv-stand",
+    "scale": [
+      1,
+      1,
+      1
+    ]
+  },
+  "browseView": "all",
+  "cameras": {
+    "all": {
+      "position": [
+        0,
+        45,
+        1900
+      ],
+      "target": [
+        0,
+        -64,
+        0
+      ],
+      "fov": 36
+    },
+    "tv": {
+      "position": [
+        0,
+        45,
+        1900
+      ],
+      "target": [
+        0,
+        -64,
+        0
+      ],
+      "fov": 36
+    },
+    "cartridge": {
+      "position": [
+        0,
+        45,
+        1900
+      ],
+      "target": [
+        0,
+        -64,
+        0
+      ],
+      "fov": 36
+    },
+    "console": {
+      "position": [
+        0,
+        45,
+        1900
+      ],
+      "target": [
+        0,
+        -64,
+        0
+      ],
+      "fov": 36
+    },
+    "inspect": {
+      "position": [
+        0,
+        45,
+        1900
+      ],
+      "target": [
+        0,
+        -64,
+        0
+      ],
+      "fov": 36
+    }
+  },
+  "transitionSeconds": 0.4
+}

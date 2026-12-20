@@ -10,6 +10,21 @@ spec.loader.exec_module(session_data)
 
 
 class SnapshotTests(unittest.TestCase):
+    def test_rocknix_roots_and_sidecar_saves_preserve_roms(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            rom, save = root/'roms/nds/example.nds', root/'roms/nds/example.dsv'
+            save.parent.mkdir(parents=True)
+            rom.write_bytes(b'rom'); save.write_bytes(b'original')
+            snapshot = session_data.Snapshot(root, 'rgds', data=('roms/*/*.dsv',),
+                runtime=(), session_path='.config/slotted/sessions')
+            self.assertEqual(snapshot.backup()['data'], 1)
+            save.write_bytes(b'new progress')
+            snapshot.restore()
+            self.assertEqual(save.read_bytes(), b'original')
+            self.assertEqual(rom.read_bytes(), b'rom')
+            self.assertEqual(snapshot.audit()['data']['changed'], [])
+
     def test_restore_preserves_changes_and_leaves_new_runtime_installed(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "kind": "room",
+  "floor": 0,
+  "bounds": {
+    "left": -4000,
+    "right": 4000,
+    "back": -3500,
+    "front": 4000,
+    "height": 3000
+  },
+  "tables": {
+    "tv-stand": {
+      "position": [
+        0,
+        632,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "paths": [],
+  "surfaces": {
+    "floor": {
+      "color": [
+        0.18,
+        0.2,
+        0.23
+      ],
+      "tile": 1000
+    },
+    "wall": {
+      "color": [
+        0.1,
+        0.14,
+        0.19
+      ],
+      "tile": 1000
+    }
+  }
+}

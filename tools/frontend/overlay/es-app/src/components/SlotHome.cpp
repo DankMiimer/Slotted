@@ -1,6 +1,7 @@
 #include "SlotHome.h"
 #include "SlotPresentation.h"
 #include "SlotRoomHost.h"
+#include "SlotDisplayProfile.h"
 #include "SlotRoomTiming.h"
 #include "SlotRoomSession.h"
 #include "SlotSpatialNavigation.h"
@@ -18,6 +19,8 @@
 #include <set>
 #include <algorithm>
 #include <ctime>
+#include <cstdlib>
+#include <cstring>
 #include "utils/StringUtil.h"
 
 namespace slot {
@@ -46,7 +49,7 @@ void Home::remember(){
     if(mChannel<int(mChannels.size())){roomSession().homeChannel(mChannels[mChannel]->getName());Settings::getInstance()->setString("SlottedHomeChannel",mChannels[mChannel]->getName());}
     Settings::getInstance()->setString("SlottedHomeFocus",mTV?"tv":"console");Settings::getInstance()->saveFile();
 }
-void Home::show(){mScene=nullptr;mConfirmHeld=mBackHeld=mCameraHeld=false;mDirection=mAxes[0]=mAxes[1]=0;}
+void Home::show(){mScene=nullptr;mConfirmHeld=mBackHeld=mCameraHeld=false;mDirection=mAxes[0]=mAxes[1]=0;mPrefetched.clear();mFocusFor=-1;mPrewarmIndex=0;}
 void Home::shuffle(){
     std::vector<SystemData*>games=mConsoles;for(auto*s:mChannels)if(!s->isCollection())games.push_back(s);
     mRandomSystem.clear();mRandomPath.clear();if(games.empty())return;
@@ -106,13 +109,38 @@ bool Home::input(InputConfig*config,Input event,const std::vector<SystemData*>&s
     if(config->isMappedTo("select",event)){if(event.value)GuiMenu::openQuitMenu_static(mWindow,true);return true;}
     return true;
 }
-void Home::render(const std::vector<SystemData*>&systems){
+void Home::prepareFrame(const std::vector<SystemData*>&systems){
     rebuild(systems);std::vector<SlotTabletopItem>items;
     for(size_t i=0;i<mConsoles.size();i++)items.push_back({mConsoles[i]->getName().c_str(),mModels[i].c_str(),""});
     mScene=SlotPresentation::homeTable(items);if(!mScene)return;
     char clock[6]="--:--";std::time_t now=std::time(nullptr);if(auto*local=std::localtime(&now))std::strftime(clock,sizeof(clock),"%H:%M",local);
     const auto status=roomStatus();slot_tabletop_status(mScene,status.battery,status.charging,status.connected,clock);
     SlotTabletopFrame frame;frame.selected=mTV?-2:mSelected;frame.cameraView=mControls?5:mCamera;frame.automatic=false;roomQueue(mScene,frame,mControls,true);
+    // A on a console otherwise prepared its room cold (~5 s for a PVM table). Once the focus
+    // has rested for a second, the stream prepares that room in the background (bounded
+    // prefetch: a request for it awaits the work, any other request supersedes it).
+    // SLOT_SCENE_HOME_PREFETCH=0 keeps the old behaviour (same-binary A/B only).
+    static const bool prefetch=!(getenv("SLOT_SCENE_HOME_PREFETCH")&&std::strcmp(getenv("SLOT_SCENE_HOME_PREFETCH"),"0")==0);
+    const int focus=!prefetch||mTV||mControls||mConsoles.empty()?-1:mSelected;
+    if(focus!=mFocusFor){mFocusFor=focus;mFocusSince=SDL_GetTicks();}
+    static const bool all=getenv("SLOT_SCENE_PREWARM")&&std::strcmp(getenv("SLOT_SCENE_PREWARM"),"all")==0;
+    if(all&&mPrewarmIndex<mConsoles.size()&&slot_tabletop_ready(mScene)
+        &&SlotPresentation::prefetchTable(mScene,mConsoles[mPrewarmIndex]))++mPrewarmIndex;
+    if(!all&&focus>=0&&mConsoles[focus]->getName()!=mPrefetched&&SDL_GetTicks()-mFocusSince>=1000&&slot_tabletop_ready(mScene)
+        &&SlotPresentation::prefetchTable(mScene,mConsoles[focus]))mPrefetched=mConsoles[focus]->getName();
+}
+void Home::paint(){
+    if(!mScene)return;
+    if(dualDisplayRequested()&&!mControls){
+        if(mTV)mShelfCard.paint(mWindow,"SLOTTED  /  ROOM","TV channels","","Open channels","D-pad  Browse    START  Menu");
+        else if(!mConsoles.empty()){
+            auto* system=mConsoles[mSelected];
+            const auto count=system->getGameCount();
+            mShelfCard.paint(mWindow,"SLOTTED  /  ROOM",system->getFullName(),std::to_string(count)+(count==1?" game":" games"),
+                             "Browse games","D-pad  Browse    START  Menu");
+        }
+        return;
+    }
     const auto skin=ThemeData::getMenuTheme();
     auto drawRow=[&](int kind,const std::string&value,float y,float height,const std::shared_ptr<Font>&font,unsigned color){
         auto&row=mTextRows[{kind,int(y)}];

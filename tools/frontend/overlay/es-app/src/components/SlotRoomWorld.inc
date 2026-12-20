@@ -38,10 +38,10 @@ Mesh roomMesh(SlotTabletop*s,const WorldProfile&p){
 // A surface texture multiplied by its colour on the CPU (the scene shader shows a texture
 // instead of the vertex colour), mipmapped when power-of-two like the scene's other images.
 GLuint surfaceTexture(SlotTabletop*s,const WorldSurface&surface,Gpu&held){
-    SDL_Surface*p=decodeImage(s->prepared+"/surfaces/"+surface.texture+".png");
+    Surface p=decodeImage(s->prepared+"/surfaces/"+surface.texture+".png");
     const bool rgb=p->format->format==SDL_PIXELFORMAT_RGB24;const int bytes=rgb?3:4;const float tint[3]={surface.color.x,surface.color.y,surface.color.z};
     GLint maxSize;glGetIntegerv(GL_MAX_TEXTURE_SIZE,&maxSize);
-    if(p->w>maxSize||p->h>maxSize||(p->pitch!=p->w*bytes&&p->pitch!=((p->w*bytes+3)&~3))){SDL_FreeSurface(p);throw std::runtime_error("Unsupported surface texture: "+surface.texture);}
+    if(p->w>maxSize||p->h>maxSize||(p->pitch!=p->w*bytes&&p->pitch!=((p->w*bytes+3)&~3)))throw std::runtime_error("Unsupported surface texture: "+surface.texture);
     for(int y=0;y<p->h;y++){auto*row=(unsigned char*)p->pixels+y*p->pitch;for(int x=0;x<p->w;x++)for(int c=0;c<3;c++){auto&v=row[x*bytes+c];v=(unsigned char)std::lround(v*tint[c]);}}
     UploadScope upload(s);GLuint t=0;glGenTextures(1,&t);glBindTexture(GL_TEXTURE_2D,t);glPixelStorei(GL_UNPACK_ALIGNMENT,p->pitch==p->w*bytes?1:4);
     glTexImage2D(GL_TEXTURE_2D,0,rgb?GL_RGB:GL_RGBA,p->w,p->h,0,rgb?GL_RGB:GL_RGBA,GL_UNSIGNED_BYTE,p->pixels);glPixelStorei(GL_UNPACK_ALIGNMENT,1);
@@ -49,7 +49,7 @@ GLuint surfaceTexture(SlotTabletop*s,const WorldSurface&surface,Gpu&held){
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,pot?GL_LINEAR_MIPMAP_LINEAR:GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);if(pot)glGenerateMipmap(GL_TEXTURE_2D);
     if(pot&&s->anisotropy>1)glTexParameterf(GL_TEXTURE_2D,0x84FE,s->anisotropy); // GL_TEXTURE_MAX_ANISOTROPY_EXT
-    held=lease(s,t,true,(size_t)p->w*p->h*4*(pot?4.f/3:1));SDL_FreeSurface(p);return t;
+    held=lease(s,t,true,(size_t)p->w*p->h*4*(pot?4.f/3:1));return t;
 }
 // The room box when the profile sets surfaces: floor, the three walls and (if set) the ceiling
 // as separate meshes. A textured face is one quad per tile, each spanning the texture's whole

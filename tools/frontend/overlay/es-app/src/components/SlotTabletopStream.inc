@@ -1,8 +1,22 @@
 // Included by SlotTabletop.cpp after the native asset loaders (MIT).
+#include "SlotLabelPaths.h"
 namespace {
 struct StreamRequest {std::string system,tv,gba,key;std::vector<Item> items;uint64_t generation=0;};
 std::string coreKey(const std::string&system,const std::string&tv,const std::string&gba){return system+"|"+tv+"|"+gba;}
-bool memoryPressure(){std::ifstream in("/proc/meminfo");std::string line;while(std::getline(in,line))if(line.find("MemAvailable:")==0){std::istringstream value(line.substr(13));unsigned long long kb=0;value>>kb;return kb<256u*1024;}return false;}
+unsigned long long memoryAvailableKB(){std::ifstream in("/proc/meminfo");std::string line;while(std::getline(in,line))if(line.find("MemAvailable:")==0){std::istringstream value(line.substr(13));unsigned long long kb=0;value>>kb;return kb;}return ~0ull;}
+bool memoryPressure(){return memoryAvailableKB()<256u*1024;}
+size_t configuredGpuBudget(){
+    if(const char*v=getenv("SLOT_SCENE_GPU_BUDGET_MB"))for(const char*allowed:{"256","512","768","1024"})if(std::strcmp(v,allowed)==0)return size_t(std::atoi(v))*1024*1024;
+    std::ifstream in("/proc/meminfo");std::string line;
+    while(std::getline(in,line))if(line.find("MemTotal:")==0){std::istringstream value(line.substr(9));unsigned long long kb=0;value>>kb;return sceneGpuBudget(kb);}
+    return sceneGpuBudget(0);
+}
+unsigned configuredCoreLimit(){
+    unsigned requested=0;if(const char*value=getenv("SLOT_SCENE_CORE_LIMIT"))requested=unsigned(std::max(0,std::atoi(value)));
+    std::ifstream in("/proc/meminfo");std::string line;unsigned long long kb=0;
+    while(std::getline(in,line))if(line.find("MemTotal:")==0){std::istringstream value(line.substr(9));value>>kb;break;}
+    return sceneCoreLimit(kb,requested);
+}
 void copyCore(SlotTabletop&to,const SlotTabletop&from){
     const bool world=bool(to.world),cel=to.cel;const auto paint=to.paint;
     to.root=from.root;to.prepared=from.prepared;to.system=from.system;to.tv=from.tv;to.paint=from.paint;to.cel=from.cel;to.gbaChoice=from.gbaChoice;to.ignoreLayout=from.ignoreLayout;
@@ -16,8 +30,9 @@ void copyCore(SlotTabletop&to,const SlotTabletop&from){
 double millis(Uint64 from,Uint64 to){return 1000.0*(to-from)/SDL_GetPerformanceFrequency();}
 struct SceneStream {
     std::mutex mutex;std::condition_variable wake;std::thread worker;SlotUploadContext upload;
-    bool stop=false,motion=false,ticket=true,uploading=false,failed=false;uint64_t desired=0,active=0;std::atomic<uint64_t>loads{0},uploads{0};
+    bool stop=false,motion=false,ticket=true,uploading=false,failed=false,working=false;uint64_t desired=0,active=0;std::atomic<uint64_t>loads{0},uploads{0};
     std::deque<StreamRequest> jobs;std::map<std::string,std::shared_ptr<SlotTabletop>> cores;std::deque<std::string> lru;std::string homeKey;
+    std::set<std::string> cachedKeys; // main-thread admission reads this only under mutex
     std::shared_ptr<SlotTabletop> candidate,base;StreamRequest wanted;SlotTabletop*owner=nullptr;std::string failure;
     // Main-thread choreography. 0 stable, 1 same room preparing new items, 2 departure
     // (lifts on the input frame, holds while preparing, then flies), 3 arrival,
@@ -52,10 +67,11 @@ struct SceneStream {
     // decodes the request's remaining images, in loading order, on the CPU.
     // Decoded-but-unconsumed surfaces are capped (aheadBytes): a TV's 4096^2 textures are
     // 48-64 MB each, and unbounded decoding beside GPU uploads ran the device out of memory (ar).
-    std::deque<std::string> ahead;std::map<std::string,SDL_Surface*> decoded;int decodedAhead=0;size_t decodedBytes=0;
-    static size_t surfaceBytes(const SDL_Surface*p){return p?size_t(p->pitch)*p->h:0;}
+    std::deque<std::string> ahead;std::map<std::string,Surface> decoded;int decodedAhead=0;size_t decodedBytes=0,peakAhead=0;
     static constexpr size_t aheadBytes=64u*1024*1024;
     FILE*log=nullptr;
+    const size_t gpuBudget=configuredGpuBudget();
+    const unsigned coreLimit=configuredCoreLimit();
     SceneStream(SlotTabletop*s):owner(s){base=std::make_shared<SlotTabletop>();copyCore(*base,*s);base->samples=s->samples;base->imageLeases.clear();base->table={};base->television={};for(auto&c:base->consoles)c={};base->media.clear();}
     ~SceneStream(){if(log)std::fclose(log);}
     void event(const char*name,uint64_t generation,const std::string&key,const std::string&detail=""){if(log){std::fprintf(log,"%u\t%s\t%llu\t%s\t%zu%s%s\n",SDL_GetTicks(),name,(unsigned long long)generation,key.c_str(),base->pool->retired->bytes.load(),detail.empty()?"":"\t",detail.c_str());std::fflush(log);}}
@@ -74,11 +90,24 @@ struct SceneStream {
             if(superseded(r))throw std::runtime_error("Scene upload superseded");
             if(!motion&&(ticket||awaited(r)))break;
             if(ahead.empty()||decodedBytes>=aheadBytes){wake.wait(lock);continue;}
-            const std::string path=ahead.front();ahead.pop_front();lock.unlock();
-            try{if(!decoded.count(path)){SDL_Surface*p=decodeImage(path);decoded[path]=p;decodedBytes+=surfaceBytes(p);decodedAhead++;}}catch(const std::exception&){} // image() reports it
+            const std::string path=ahead.front();lock.unlock();
+            const size_t estimate=boundedDecodes()?imageFootprint(path):0;lock.lock();
+            if(superseded(r))throw std::runtime_error("Scene decode superseded");
+            if(!motion&&(ticket||awaited(r)))continue;
+            if(boundedDecodes()&&(!estimate||estimate>aheadBytes)){ahead.pop_front();continue;}
+            if(boundedDecodes()&&estimate>aheadBytes-decodedBytes){wake.wait(lock);continue;}
+            ahead.pop_front();lock.unlock();
+            try{if(!decoded.count(path)){Surface p=decodeImage(path);decoded[path]=p;decodedBytes+=surfaceBytes(p.get());peakAhead=std::max(peakAhead,decodedBytes);decodedAhead++;}}catch(const std::exception&){} // image() reports it
             lock.lock();
         }
         ticket=false;uploading=true;began=SDL_GetPerformanceCounter();waited+=millis(asked,began);
+    }
+    // Between row stripes of a prefetch's image (image()): the next stripe waits for a later
+    // reused frame, or goes at once when a request now awaits this room.
+    void pace(const StreamRequest&r){
+        std::unique_lock<std::mutex> lock(mutex);
+        for(;;){if(superseded(r))throw std::runtime_error("Scene upload superseded");if(!motion&&(ticket||awaited(r)))break;wake.wait(lock);}
+        ticket=false;
     }
     // Images this request will load and the GPU does not already hold.
     void plan(const StreamRequest&r,const SlotTabletop*cached){
@@ -91,15 +120,15 @@ struct SceneStream {
         }
         std::set<std::string> models={r.system};for(const auto&i:r.items)models.insert(i.model);
         for(const auto&m:models){OpticalRegistration optical;if(opticalRegistration(m,optical)||(cached&&cached->media.count(m)))continue;const std::string b=mediaBase(base->root,m);albedo(b+".mesh");if(exists(b+"-label.mesh"))albedo(b+"-label.mesh");}
-        for(const auto&i:r.items)if(!i.face.empty()&&!pooled(base.get(),i.face)&&std::find(ahead.begin(),ahead.end(),i.face)==ahead.end())ahead.push_back(i.face);
+        for(const auto&i:r.items)if(!i.face.empty()&&!pooled(base.get(),i.face,true)&&std::find(ahead.begin(),ahead.end(),i.face)==ahead.end())ahead.push_back(i.face);
         // A TV this room has not loaded: its prepared textures (a PVM's four 4096^2 PNGs were
         // ~3.7 s of serial decoding on a first visit, aq), last, within the aheadBytes cap.
         if(!cached){std::lock_guard<std::mutex> lock(base->pool->mutex);if(base->pool->rooms.count(base->prepared+"/"+r.tv))return;}
         if(!cached)for(const auto&path:preparedTextures(base->prepared+"/"+r.tv))if(!pooled(base.get(),path)&&std::find(ahead.begin(),ahead.end(),path)==ahead.end())ahead.push_back(path);
     }
     // The loader's image: decoded ahead, or now claimed so it is not decoded twice.
-    SDL_Surface*take(const std::string&path){ahead.erase(std::remove(ahead.begin(),ahead.end(),path),ahead.end());auto i=decoded.find(path);if(i==decoded.end())return nullptr;SDL_Surface*p=i->second;decoded.erase(i);decodedBytes-=std::min(decodedBytes,surfaceBytes(p));return p;}
-    void clearDecoded(){for(auto&d:decoded)SDL_FreeSurface(d.second);decoded.clear();ahead.clear();decodedAhead=0;decodedBytes=0;}
+    Surface take(const std::string&path){ahead.erase(std::remove(ahead.begin(),ahead.end(),path),ahead.end());auto i=decoded.find(path);if(i==decoded.end())return {};Surface p=std::move(i->second);decoded.erase(i);decodedBytes-=std::min(decodedBytes,surfaceBytes(p.get()));return p;}
+    void clearDecoded(){decoded.clear();ahead.clear();decodedAhead=0;decodedBytes=0;peakAhead=0;}
     void finish(){
         glFinish();const double took=millis(began,SDL_GetPerformanceCounter());uploaded+=took;longest=std::max(longest,took);
         {std::lock_guard<std::mutex> lock(mutex);uploading=false;uploads++;}wake.notify_all();
@@ -108,6 +137,7 @@ struct SceneStream {
     void cache(const std::string&key,std::shared_ptr<SlotTabletop>core){
         if(owner->world&&core->home)homeKey=key;
         cores[key]=std::move(core);lru.erase(std::remove(lru.begin(),lru.end(),key),lru.end());lru.push_back(key);
+        {std::lock_guard<std::mutex> lock(mutex);cachedKeys.insert(key);}
         auto evict=[&](bool budget)->bool{
             const bool pressure=memoryPressure();
             // The soft GPU budget alone also keeps the two newest cores: the room just
@@ -120,28 +150,34 @@ struct SceneStream {
                 // three bounded entries instead of repeatedly reloading all consoles.
                 // Actual low-memory pressure may still evict it; no quality changes.
                 if(owner->world&&!pressure&&*oldest==homeKey&&lru.size()>1)continue;
-                event("evict",job,*oldest);cores.erase(*oldest);lru.erase(oldest);return true;
+                const auto name=*oldest;const size_t before=base->pool->retired->bytes;cores.erase(name);lru.erase(oldest);
+                {std::lock_guard<std::mutex> lock(mutex);cachedKeys.erase(name);}
+                if(log){char detail[160];std::snprintf(detail,sizeof(detail),"reason=%s released=%zu available_kb=%llu decoded_bytes=%zu",pressure?"memory":budget?"gpu":"count",before-base->pool->retired->bytes.load(),memoryAvailableKB(),decodedBytes);event("evict",job,name,detail);}return true;
             }
             return false;
         };
-        while(lru.size()>3&&evict(false)){}
-        const size_t soft=768u*1024*1024;
+        while(lru.size()>coreLimit&&evict(false)){}
+        const size_t soft=gpuBudget;
+        if(base->pool->retired->bytes>soft||memoryPressure())base->pool->labels.clear();
         while((base->pool->retired->bytes>soft||memoryPressure())&&lru.size()>1&&evict(true)){}
-        while((base->pool->retired->bytes>soft||memoryPressure())&&base->pool->roomLru.size()>1){base->pool->rooms.erase(base->pool->roomLru.front());base->pool->roomLru.pop_front();}
+        while((base->pool->retired->bytes>soft||memoryPressure())&&base->pool->roomLru.size()>1){const auto name=base->pool->roomLru.front();const size_t before=base->pool->retired->bytes;const bool pressure=memoryPressure();base->pool->rooms.erase(name);base->pool->roomLru.pop_front();if(log){char detail[160];std::snprintf(detail,sizeof(detail),"reason=%s released=%zu available_kb=%llu decoded_bytes=%zu",pressure?"memory":"gpu",before-base->pool->retired->bytes.load(),memoryAvailableKB(),decodedBytes);event("prepared-evict",job,name,detail);}}
         std::lock_guard<std::mutex> lock(base->pool->mutex);
         for(auto i=base->pool->images.begin();i!=base->pool->images.end();)if(i->second.expired())i=base->pool->images.erase(i);else ++i;
+        base->pool->consoles.prune();base->pool->media.prune();
     }
     void run(){
         if(!upload.bind()){std::lock_guard<std::mutex> lock(mutex);failure="Could not open scene upload context";failed=true;return;}
         for(;;){
-            StreamRequest r;{std::unique_lock<std::mutex> lock(mutex);wake.wait(lock,[&]{return stop||!jobs.empty();});if(stop)break;r=std::move(jobs.front());jobs.pop_front();}
+            StreamRequest r;{std::unique_lock<std::mutex> lock(mutex);wake.wait(lock,[&]{return stop||!jobs.empty();});if(stop)break;r=std::move(jobs.front());jobs.pop_front();working=true;}
+            struct Done {SceneStream&stream;~Done(){{std::lock_guard<std::mutex> lock(stream.mutex);stream.working=false;}slotFrameWake();}} done{*this};
             const Uint64 started=SDL_GetPerformanceCounter();const uint64_t before=uploads;job=r.generation;waited=uploaded=longest=0;
             try{
+                if(log){char detail[128];std::snprintf(detail,sizeof(detail),"available_kb=%llu gpu_budget=%zu",memoryAvailableKB(),gpuBudget);event("prepare-start",r.generation,r.key,detail);}
                 if(!r.generation&&memoryPressure())continue;
                 check(r);auto stage=std::make_shared<SlotTabletop>();
                 auto existing=cores.find(r.key);const bool hit=existing!=cores.end();plan(r,hit?existing->second.get():nullptr);
-                auto hooks=[&](SlotTabletop*t){t->checkPreparation=[&,r]{check(r);};t->beginUpload=[&,r]{begin(r);};t->endUpload=[&]{finish();};t->takeDecoded=[&](const std::string&p){return take(p);};};
-                auto unhook=[](SlotTabletop*t){t->checkPreparation={};t->beginUpload={};t->endUpload={};t->takeDecoded={};};
+                auto hooks=[&](SlotTabletop*t){t->checkPreparation=[&,r]{check(r);};t->beginUpload=[&,r]{begin(r);};t->endUpload=[&]{finish();};if(!r.generation)t->paceUpload=[&,r]{pace(r);};t->takeDecoded=[&](const std::string&p){return take(p);};if(log)t->resourceEvent=[&](const char*n,const std::string&p,const std::string&d){event(n,job,p,d+" decoded_bytes="+std::to_string(decodedBytes));};};
+                auto unhook=[](SlotTabletop*t){t->checkPreparation={};t->beginUpload={};t->endUpload={};t->paceUpload={};t->takeDecoded={};t->resourceEvent={};};
                 if(hit)copyCore(*stage,*existing->second);
                 else{
                     stage->root=base->root;stage->prepared=base->prepared;stage->system=r.system;stage->tv=r.tv;stage->gbaChoice=r.gba;stage->pool=base->pool;
@@ -152,11 +188,22 @@ struct SceneStream {
                     auto working=std::make_shared<SlotTabletop>();copyCore(*working,*stage);stage=std::move(working);
                 }
                 hooks(stage.get());
+                // Whole-library warming also keeps the tiny generic game labels.
+                // An unlabelled library otherwise waits for its first label upload
+                // on each console's first visit despite already having a scene core.
+                if(!r.generation&&r.system!="home"&&getenv("SLOT_SCENE_PREWARM")
+                    &&std::strcmp(getenv("SLOT_SCENE_PREWARM"),"all")==0){
+                    for(const auto&path:slot_scene::genericLabelPaths(stage->root,r.system,regionalConsole(r.system))){
+                        if(exists(path))image(stage.get(),path,true);
+                    }
+                }
                 for(const auto&requested:r.items){check(r);Item item=requested;if(r.system!="home"){media(stage.get(),item.model);if(!item.face.empty()){item.texture=image(stage.get(),item.face,true);item.textureLease=stage->imageLeases.at(item.face);}}stage->items.push_back(std::move(item));}
+                if(base->pool->retired->bytes>gpuBudget||memoryPressure())base->pool->labels.clear();
                 unhook(stage.get());glFinish();check(r);
                 // Preparation split: waiting for a still frame (decoding ahead meanwhile), GPU upload (with completion) and the rest (CPU).
-                char detail[192];std::snprintf(detail,sizeof(detail),"prepare_ms=%.0f wait_ms=%.0f upload_ms=%.0f uploads=%llu max_upload_ms=%.1f cached=%d decoded_ahead=%d unused=%zu",
-                    millis(started,SDL_GetPerformanceCounter()),waited,uploaded,(unsigned long long)(uploads-before),longest,hit,decodedAhead,decoded.size());clearDecoded();
+                char detail[420];std::snprintf(detail,sizeof(detail),"prepare_ms=%.0f wait_ms=%.0f upload_ms=%.0f uploads=%llu max_upload_ms=%.1f cached=%d decoded_ahead=%d unused=%zu console_builds=%llu console_hits=%llu media_builds=%llu media_hits=%llu peak_ahead=%zu peak_decoded=%zu",
+                    millis(started,SDL_GetPerformanceCounter()),waited,uploaded,(unsigned long long)(uploads-before),longest,hit,decodedAhead,decoded.size(),
+                    base->pool->consoles.builds.load(),base->pool->consoles.hits.load(),base->pool->media.builds.load(),base->pool->media.hits.load(),peakAhead,decodedPeak.load());clearDecoded();
                 {std::lock_guard<std::mutex> lock(mutex);if(r.generation&&r.generation==desired){candidate=stage;failed=false;event("ready",r.generation,r.key,detail);}}
                 if(!r.generation)event("prefetched",0,r.key,detail);
             }catch(const std::exception&e){std::lock_guard<std::mutex> lock(mutex);if(!stop&&r.generation&&r.generation==desired){failure=e.what();failed=true;std::fprintf(stderr,"Tabletop stream: %s\n",e.what());}}
@@ -249,8 +296,8 @@ SlotTabletopFrame streamFrame(SlotTabletop*s,const SlotTabletopFrame&input){
         for(auto&n:ready->items)for(auto&o:s->items)if(n.id==o.id){n.hover=o.hover;n.hoverVelocity=o.hoverVelocity;n.fade=o.fade;}
         s->items=ready->items;for(auto&m:ready->media)s->media.emplace(m.first,m.second);
         for(auto&p:s->labelTextures)s->imageLeases.erase(p.first);
-        s->labelTextures=ready->labelTextures;for(auto&p:ready->imageLeases)s->imageLeases[p.first]=p.second;
-        if(s->hasResident&&!s->resident.face.empty()){s->labelTextures[s->resident.face]=s->resident.texture;s->imageLeases[s->resident.face]=s->resident.textureLease;}
+        s->labelTextures=ready->labelTextures;s->labelVersions=ready->labelVersions;for(auto&p:ready->imageLeases)s->imageLeases[p.first]=p.second;
+        if(s->hasResident&&!s->resident.face.empty()&&!s->labelTextures.count(s->resident.face)){s->labelTextures[s->resident.face]=s->resident.texture;s->labelVersions[s->resident.face]=s->resident.faceVersion;s->imageLeases[s->resident.face]=s->resident.textureLease;}
         trimLabels(s);s->cacheValid=false;
         std::lock_guard<std::mutex> lock(st.mutex);st.active=st.desired;st.candidate.reset();st.phase=0;st.event("items",st.active,st.wanted.key);
     }else if(st.phase==1&&current!=st.wanted.key)depart(s,st,s->tv!=st.wanted.tv);
@@ -293,7 +340,7 @@ SlotTabletopFrame streamFrame(SlotTabletop*s,const SlotTabletopFrame&input){
                     if(ready->home){for(size_t i=0;i<ready->homeItems.size();i++)if(homeSystem(ready->homeItems[i].model)==st.anchorSystem&&homeEntry(ready.get(),i)>=0)st.arrivalAnchor=(int)i;}
                     else if(ready->system==st.anchorSystem)st.arrivalAnchor=-2;
                 }
-                s->cached.clear();s->calls.clear();copyCore(*s,*ready);s->items=ready->items;s->labelTextures=ready->labelTextures;
+                s->cached.clear();s->calls.clear();copyCore(*s,*ready);s->items=ready->items;s->labelTextures=ready->labelTextures;s->labelVersions=ready->labelVersions;
                 s->resident={};s->hasResident=false;s->selected=-1;s->selectedSince=input.seconds;s->orbitReady=false;s->cameraView=-1;s->cameraSelection=-1;s->panTime=0;s->cacheValid=false;
                 for(size_t i=0;i<s->homeItems.size();i++){Placement at=s->homeItems[i].at;s->homeItems[i].pose=consoleModel(s->homeItems[i].console,at);s->homeItems[i].hover=s->homeItems[i].lift=0;}
                 if(!s->home)s->consolePose=consoleModel(s->consoles[0],consolePlacement(s,0));
@@ -531,8 +578,8 @@ bool slot_tabletop_stream_start(SlotTabletop*s){
 }
 bool slot_tabletop_request(SlotTabletop*s,const char*system,const char*tv,const char*gba,const SlotTabletopItem*items,int count){
     if(!s||!s->stream||!system||!tv||!gba||count<0||count>sceneMaxCartridges)return false;auto&st=*s->stream;StreamRequest r;r.system=system;r.tv=tv;r.gba=gba;r.key=coreKey(r.system,r.tv,r.gba);
-    for(int i=0;i<count;i++){Item n;n.id=items[i].id?items[i].id:"";n.model=items[i].model?items[i].model:system;n.face=items[i].face?items[i].face:"";r.items.push_back(std::move(n));}
-    bool same=r.key==st.wanted.key&&r.items.size()==st.wanted.items.size();for(size_t i=0;same&&i<r.items.size();i++)same=r.items[i].id==st.wanted.items[i].id&&r.items[i].model==st.wanted.items[i].model&&r.items[i].face==st.wanted.items[i].face;
+    for(int i=0;i<count;i++){Item n;n.id=items[i].id?items[i].id:"";n.model=items[i].model?items[i].model:system;n.face=items[i].face?items[i].face:"";n.faceVersion=labelFileRevision(n.face);r.items.push_back(std::move(n));}
+    bool same=r.key==st.wanted.key&&r.items.size()==st.wanted.items.size();for(size_t i=0;same&&i<r.items.size();i++)same=r.items[i].id==st.wanted.items[i].id&&r.items[i].model==st.wanted.items[i].model&&r.items[i].face==st.wanted.items[i].face&&r.items[i].faceVersion==st.wanted.items[i].faceVersion;
     {std::lock_guard<std::mutex> lock(st.mutex);if(same&&!st.failed)return true;}
     {std::lock_guard<std::mutex> lock(st.mutex);r.generation=++st.desired;st.wanted=r;st.failed=false;st.failure.clear();st.candidate.reset();st.jobs.clear();st.jobs.push_front(r);st.ticket=true;}s->error.clear();
     st.event("request",r.generation,r.key);
@@ -550,11 +597,19 @@ bool slot_tabletop_request(SlotTabletop*s,const char*system,const char*tv,const 
     }
     st.wake.notify_all();return true;
 }
-void slot_tabletop_prefetch(SlotTabletop*s,const char*system,const char*tv,const char*gba){
-    if(!s||!s->stream||!system||!tv||!gba)return;auto&st=*s->stream;StreamRequest r;r.system=system;r.tv=tv;r.gba=gba;r.key=coreKey(r.system,r.tv,r.gba);
-    std::lock_guard<std::mutex> lock(st.mutex);if(st.stop||r.key==st.wanted.key)return;for(auto&j:st.jobs)if(j.key==r.key)return;
-    if(st.jobs.size()<3)st.jobs.push_back(std::move(r));st.wake.notify_all();
+bool slot_tabletop_prefetch(SlotTabletop*s,const char*system,const char*tv,const char*gba){
+    if(!s||!s->stream||!system||!tv||!gba)return false;auto&st=*s->stream;StreamRequest r;r.system=system;r.tv=tv;r.gba=gba;r.key=coreKey(r.system,r.tv,r.gba);
+    std::lock_guard<std::mutex> lock(st.mutex);if(st.stop)return false;if(r.key==st.wanted.key||st.cachedKeys.count(r.key))return true;for(auto&j:st.jobs)if(j.key==r.key)return true;
+    if(st.jobs.size()>=3)return false;st.jobs.push_back(std::move(r));st.wake.notify_all();return true;
 }
 bool slot_tabletop_ready(SlotTabletop*s){if(!s)return false;if(!s->stream)return true;auto&st=*s->stream;std::lock_guard<std::mutex> lock(st.mutex);return !st.failed&&st.active==st.desired&&st.phase==0;}
+bool slot_tabletop_menu_quiet(SlotTabletop*s){
+    if(!s||s->focusView!=5||s->panTime<s->panSeconds||!s->cacheValid)return false;
+    for(const auto&item:s->items)if(item.hover!=0||item.hoverVelocity!=0||item.fade!=1)return false;
+    for(const auto&item:s->homeItems)if(item.hover!=0||item.hoverVelocity!=0)return false;
+    if(s->stream){auto&st=*s->stream;std::unique_lock<std::mutex> lock(st.mutex,std::try_to_lock);
+        if(!lock.owns_lock()||st.failed||st.phase||st.active!=st.desired||st.working||st.uploading||!st.jobs.empty()||st.warmPending)return false;}
+    return true;
+}
 bool slot_tabletop_stream_failed(SlotTabletop*s){if(!s||!s->stream)return false;std::lock_guard<std::mutex> lock(s->stream->mutex);return s->stream->failed;}
 bool slot_tabletop_stream_stats(SlotTabletop*s,unsigned long long v[6]){if(!s||!s->stream)return false;auto&st=*s->stream;std::lock_guard<std::mutex> lock(st.mutex);v[0]=st.desired;v[1]=st.active;v[2]=st.loads.load();v[3]=s->pool->retired->bytes;v[4]=st.phase;v[5]=st.uploads;return true;}

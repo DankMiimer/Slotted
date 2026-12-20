@@ -98,6 +98,9 @@ original meshes, UVs and texture files before any adaptation.
 - Dave Parker's source includes a BOSL dependency notice: [BSD 2-Clause](third_party/models/dave-gba/BOSL-LICENSE.txt).
   Downloaded source code is not executed as part of the model import.
 - Raster Forge's supplied reference assets retain [CC0](third_party/raster-forge/LICENSE-CC0.txt).
+- The frontend decodes PNG textures with [Wuffs](https://github.com/google/wuffs) 0.3.6
+  (Copyright 2017 The Wuffs Authors), vendored unmodified under the
+  [Apache License 2.0](tools/frontend/overlay/es-app/src/components/third_party/wuffs/LICENSE-APACHE).
 - Other dependencies, fonts and upstream themes retain the licences supplied
   beside them. Game artwork from the user's library is not project-owned art.
 

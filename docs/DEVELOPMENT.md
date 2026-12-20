@@ -80,6 +80,14 @@ namespace with a synthetic five-system library (empty launch targets, generated
 art, long titles/descriptions, missing images), replays a scripted input file and
 saves room and TV-UI captures plus a per-frame state log (`frames.tsv`).
 
+The test driver's animation timestamp follows the logical input-script frame,
+so faster/slower asset preparation does not change a later hover/sway sample.
+Flight still advances with a fixed delta while a script step waits for readiness.
+The frame log also records shared console/media build and cache-hit counters.
+`room-asset-pool-script.txt` visits SNES, NES and GBA, returns to an evicted
+console scene and checks insertion/camera/home continuity. These fixture clocks
+are compiled only into the host test build.
+
 ```sh
 python3 -m tools.frontend.tests.build_room_host \
   --output "$HOME/slotted-room-test" --sdk "$HOME/slotted-sdk"

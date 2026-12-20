@@ -21,10 +21,11 @@ def build(candidate,output=None):
     target=output/'frontend-candidate';shutil.copy2(candidate,target)
     if sha(target)!=digest:raise OSError('Candidate copy checksum mismatch')
     theme=package(output)
-    owned={ROOT/'tools/frontend/apply.py',ROOT/'tools/frontend/SlotState.h',ROOT/'tools/slot_theme.py',
+    owned={ROOT/'tools/frontend/apply.py',ROOT/'tools/frontend/status_patch.py',ROOT/'tools/frontend/idle_patch.py',ROOT/'tools/frontend/room_paint_patch.py',ROOT/'tools/frontend/SlotState.h',ROOT/'tools/slot_theme.py',
            ROOT/'tools/tabletop/install_transition_frontend.py',ROOT/'tools/frontend/persistence.py',
            ROOT/'docs/SLOTTED_THEME_PLAN.md',ROOT/'docs/TABLETOP_HANDOFF.md',ROOT/'CREDITS.md',ROOT/'LICENSE'}
-    for folder,suffixes in [('tools/frontend/overlay',{'.h','.cpp','.c','.inc'}),('tools/slotlaunch',{'.h','.c'}),
+    # Vendored third-party code travels with its licence and provenance note.
+    for folder,suffixes in [('tools/frontend/overlay',{'.h','.cpp','.c','.inc'}),('tools/frontend/overlay/es-app/src/components/third_party',{'','.md'}),('tools/slotlaunch',{'.h','.c'}),
                             ('tools/slotted',{'.py'}),('tools/tabletop/editor',{'.py','.js','.html','.css','.md','.ps1','.scene'})]:
         owned.update(p for p in (ROOT/folder).rglob('*') if p.is_file() and p.suffix in suffixes and '__pycache__' not in p.parts)
     sources={}

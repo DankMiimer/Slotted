@@ -6,6 +6,7 @@
 #include "components/VideoVlcComponent.h"
 #include "SlotNative.h"
 #include "SlotTabletop.h"
+#include "SlotShelfCard.h"
 #include "SlotState.h"
 #include "SlotSpatialNavigation.h"
 #include <string>
@@ -14,6 +15,7 @@
 #include <vector>
 
 class FileData;
+class SystemData;
 struct SlotTelevisionProfile;
 class SlotPresentation : public GuiComponent {
     slot::State mLocalState;
@@ -27,19 +29,22 @@ public:
     void leaveRoom();
     bool tvSelected()const{return mTableTVSelected;}
     bool tvControls()const{return mTableTVControls;}
-    void controlTV(bool active);
+    void controlTV(bool active,FileData* selected=nullptr);
     bool navigationReady()const{return tableReady()&&!mPaused&&!inspecting()&&!state.launching();}
     // -1 left, +1 right, -2 up, +2 down. Result: source window offset, TV -2,
     // or noTarget at an edge. Loaded media is independent of physical focus.
     int spatialSelection(int direction);
     int spatialEdgeEntry(int direction,int count);
     void highlight(FileData* game);
-    void browse(const std::vector<FileData*>& games,FileData* selected);
+    void browse(const std::vector<FileData*>& games,FileData* selected,int cursorIndex,int listSize);
     bool hasTabletop() const {return mTableAvailable;}
     bool tableReady() const {return liveTable(mTable)&&!mTableDirty&&slot_tabletop_ready(mTable);}
     static void shutdownTabletop();
     static bool liveTable(SlotTabletop*table);
     static SlotTabletop* homeTable(const std::vector<SlotTabletopItem>&items);
+    // Queues a background preparation of the room that opening this console system requests
+    // (same core key as tabletop()). False when it has no room or the bounded queue is full.
+    static bool prefetchTable(SlotTabletop*home,SystemData*system);
     // Loads and keeps the console view's text fonts (applyType(1)) during the startup
     // splash; the first console opened otherwise paid ~0.14 s for them.
     static void preloadType();
@@ -60,6 +65,7 @@ public:
     void reset();
     void update(int deltaTime) override;
     void render(const Transform4x4f& parentTrans) override;
+    void prepareRoomFrame(const Transform4x4f& parentTrans) override;
     void onHide() override;
     void onShow() override;
     void onScreenSaverActivate() override;
@@ -76,7 +82,7 @@ private:
         std::vector<std::pair<std::string,std::string>> gallery;
     };
     struct Page {std::string label,text,image;bool overview=false;};
-    Game capture(FileData* game);
+    Game capture(FileData* game,bool withDetails=true);
     void request(FileData* game,bool launch);
     void restoreRoomMedia();
     void buildPages();
@@ -113,6 +119,10 @@ private:
     std::map<std::string,int> mTableHomes;
     std::string mTableRoot,mTableSystem,mTableId,mTableResident,mTableSelected;
     bool mTableAvailable=false,mTableDirty=true,mCarousel=false,mTableFailureLogged=false;
+    bool mRoomPrepared=false,mRoomPrepareSucceeded=false;
+    slot::ShelfCard mShelfCard;
+    int mShelfCardIndex=-1;
+    int mShelfCursor=0,mShelfTotal=0;
     float mFrameDelta=.016f,mOrbit=0,mOrbitGoal=0;
     int mCameraView=-1;
     bool mInspectOpen=false;float mInspect=0,mInspectYaw=0,mInspectPitch=0;int mSpin[2]={0,0};

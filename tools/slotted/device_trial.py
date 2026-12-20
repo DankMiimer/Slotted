@@ -3,7 +3,7 @@ import fcntl
 import json
 import os
 import re
-from pathlib import Path
+from pathlib import Path,PurePosixPath
 import shutil
 import subprocess
 import sys
@@ -23,8 +23,50 @@ def validate_options(request):
         raise ValueError('Unsupported temporary theme preference')
     if 'allModels' in request and type(request['allModels']) is not bool:
         raise ValueError('Invalid model-visibility test option')
+    if 'assetPool' in request and type(request['assetPool']) is not bool:
+        raise ValueError('Invalid asset-pool test option')
+    if 'homeConsole' in request and (not isinstance(request['homeConsole'],str) or request['homeConsole'] not in MODEL_SYSTEMS):
+        raise ValueError('Invalid temporary home console')
+    if 'gpuBudgetMB' in request and (type(request['gpuBudgetMB']) is not int or request['gpuBudgetMB'] not in (256,512,768,1024)):
+        raise ValueError('Invalid temporary GPU cache allowance')
+    if 'decodeQueue' in request and request['decodeQueue'] not in ('bounded','legacy'):
+        raise ValueError('Invalid temporary decode scheduler')
+    if 'decodeBudgetMB' in request and (type(request['decodeBudgetMB']) is not int or request['decodeBudgetMB'] not in (32,64,256)):
+        raise ValueError('Invalid temporary decoded-output ceiling')
+    if 'labelCache' in request and request['labelCache'] not in ('off','on'):
+        raise ValueError('Invalid temporary label cache option')
+    if 'returnModels' in request and request['returnModels'] not in ('off','on'):
+        raise ValueError('Invalid return texture predecode option')
+    if 'statusReads' in request and request['statusReads'] not in ('legacy','snapshot'):
+        raise ValueError('Invalid status-widget constructor mode')
+    if 'watcherProbe' in request and type(request['watcherProbe']) is not bool:
+        raise ValueError('Invalid watcher-lock probe option')
+    if 'gpuTiming' in request and type(request['gpuTiming']) is not bool:
+        raise ValueError('Invalid GPU timer query option')
+    if 'frameIdle' in request and request['frameIdle'] not in ('on','off'):
+        raise ValueError('Invalid temporary frame scheduler')
+    if 'pixelCache' in request:
+        value=request['pixelCache']
+        if not isinstance(value,str) or (value not in ('off','auto') and (not value.startswith('/userdata/system/slot-dev/') or '..' in PurePosixPath(value).parts)):
+            raise ValueError('Invalid temporary pixel cache location')
     if 'indexBatch' in request and (type(request['indexBatch']) is not int or request['indexBatch'] not in (0,3072,12288)):
         raise ValueError('Invalid index-batch test option')
+    if 'sceneDirect' in request and request['sceneDirect'] not in ('on','off'):
+        raise ValueError('Invalid direct scene output option')
+    if 'partialProbe' in request and type(request['partialProbe']) is not bool:
+        raise ValueError('Invalid partial re-render probe option')
+    if 'sceneShader' in request and request['sceneShader'] not in ('plain','generic'):
+        raise ValueError('Invalid scene shader option')
+    if 'returnUpload' in request and request['returnUpload'] not in ('on','off'):
+        raise ValueError('Invalid return upload option')
+    if 'pngDecoder' in request and request['pngDecoder'] not in ('wuffs','sdl'):
+        raise ValueError('Invalid PNG decoder option')
+    if 'fontBatch' in request and request['fontBatch'] not in ('on','off'):
+        raise ValueError('Invalid font batch option')
+    if 'homePrefetch' in request and request['homePrefetch'] not in ('on','off'):
+        raise ValueError('Invalid home prefetch option')
+    if 'uploadStripes' in request and request['uploadStripes'] not in ('on','off'):
+        raise ValueError('Invalid upload stripes option')
     if 'screensaverMs' in request and (type(request['screensaverMs']) is not int or not 5000<=request['screensaverMs']<=120000):
         raise ValueError('Invalid temporary screensaver delay')
     if request.get('style') not in (None,'realistic','cel') or request.get('color') not in (None,'original','black','white','red','blue','purple','green','yellow'):
@@ -125,6 +167,29 @@ def run(job):
                 if Path(name).name != name or digest(job / name) != sha:
                     raise ValueError('Trial payload mismatch: ' + name)
             validate_options(request)
+            if 'assetPool' in request and b'SLOT_SCENE_ASSET_POOL' not in (job/'frontend').read_bytes():
+                raise ValueError('Candidate does not support the shared-asset A/B option')
+            if 'gpuBudgetMB' in request and b'SLOT_SCENE_GPU_BUDGET_MB' not in (job/'frontend').read_bytes():
+                raise ValueError('Candidate does not support a controlled GPU cache allowance')
+            if 'decodeQueue' in request and b'SLOT_SCENE_DECODE_QUEUE' not in (job/'frontend').read_bytes():
+                raise ValueError('Candidate does not support controlled decode scheduling')
+            if 'decodeBudgetMB' in request and b'SLOT_SCENE_DECODE_BUDGET_MB' not in (job/'frontend').read_bytes():
+                raise ValueError('Candidate does not support a controlled decoded-output ceiling')
+            if 'labelCache' in request and b'SLOT_SCENE_LABEL_CACHE' not in (job/'frontend').read_bytes():
+                raise ValueError('Candidate does not support controlled label residency')
+            if 'returnModels' in request and b'SLOT_SCENE_RETURN_MODELS' not in (job/'frontend').read_bytes():
+                raise ValueError('Candidate does not support controlled return texture predecode')
+            if 'statusReads' in request and b'SLOT_STATUS_READS' not in (job/'frontend').read_bytes():
+                raise ValueError('Candidate does not support status snapshots')
+            if request.get('watcherProbe') and b'SLOT_WATCHER_TEST_DIR' not in (job/'frontend').read_bytes():
+                raise ValueError('Candidate does not support a controlled watcher-lock pulse')
+            if 'gpuTiming' in request and b'SLOT_SCENE_GPU_TIMING' not in (job/'frontend').read_bytes():
+                raise ValueError('Candidate does not support optional GPU timing')
+            if 'frameIdle' in request and b'SLOT_FRAME_IDLE' not in (job/'frontend').read_bytes():
+                raise ValueError('Candidate does not support quiet-menu frame scheduling')
+            if 'pixelCache' in request:
+                if b'SLOT_SCENE_PIXEL_CACHE' not in (job/'frontend').read_bytes():raise ValueError('Candidate does not support prepared pixels')
+                if request['pixelCache'] not in ('off','auto') and not Path(request['pixelCache']).is_dir():raise ValueError('Prepared pixel cache directory does not exist')
             pid = esdev.es_pid()
             if not pid or json.loads(esdev.api('/runningGame')) != {'msg': 'NO GAME RUNNING'}:
                 raise RuntimeError('Return to the frontend before the trial')
@@ -170,6 +235,10 @@ def run(job):
                 hidden=esdev.get('HiddenSystems');visible=show_modelled_systems(hidden)
                 report['trial_preferences']['HiddenSystems']=dict(previous=hidden,temporary=visible)
                 esdev.set_('HiddenSystems',visible)
+            if request.get('homeConsole'):
+                for setting,value in [('SlottedHomeConsole',request['homeConsole']),('SlottedHomeFocus','console')]:
+                    report['trial_preferences'][setting]=dict(previous=esdev.get(setting),temporary=value)
+                    esdev.set_(setting,value)
             if request.get('screensaverMs'):
                 # Short idle delay so the checker can see the screensaver over the room and wake it.
                 report['trial_preferences']['ScreenSaverTime']=dict(previous=esdev.get('ScreenSaverTime'),temporary=str(request['screensaverMs']))
@@ -177,12 +246,51 @@ def run(job):
             rebound = True
             bind(job / 'frontend')
             env = prior.copy()
+            if 'assetPool' in request:
+                env['SLOT_SCENE_ASSET_POOL']='1' if request['assetPool'] else '0'
+                report['asset_pool']=request['assetPool']
+            if 'gpuBudgetMB' in request:
+                env['SLOT_SCENE_GPU_BUDGET_MB']=str(request['gpuBudgetMB']);report['gpu_budget_mb']=request['gpuBudgetMB']
+            if 'decodeQueue' in request:
+                env['SLOT_SCENE_DECODE_QUEUE']=request['decodeQueue'];report['decode_queue']=request['decodeQueue']
+            if 'decodeBudgetMB' in request:
+                env['SLOT_SCENE_DECODE_BUDGET_MB']=str(request['decodeBudgetMB']);report['decode_budget_mb']=request['decodeBudgetMB']
+            if 'labelCache' in request:
+                env['SLOT_SCENE_LABEL_CACHE']=request['labelCache'];report['label_cache']=request['labelCache']
+            if 'returnModels' in request:
+                env['SLOT_SCENE_RETURN_MODELS']=request['returnModels'];report['return_models']=request['returnModels']
+            if 'statusReads' in request:
+                env['SLOT_STATUS_READS']=request['statusReads'];report['status_reads']=request['statusReads']
+            if 'gpuTiming' in request:
+                env['SLOT_SCENE_GPU_TIMING']='1' if request['gpuTiming'] else '0';report['gpu_timing']=request['gpuTiming']
+            if 'frameIdle' in request:
+                env['SLOT_FRAME_IDLE']=request['frameIdle'];report['frame_idle']=request['frameIdle']
+            if 'pixelCache' in request:
+                env['SLOT_SCENE_PIXEL_CACHE']=request['pixelCache'];report['pixel_cache']=request['pixelCache']
             if 'indexBatch' in request:
                 env['SLOT_SCENE_INDEX_BATCH']=str(request['indexBatch']);report['index_batch']=request['indexBatch']
+            if 'sceneDirect' in request:
+                env['SLOT_SCENE_DIRECT']='1' if request['sceneDirect']=='on' else '0';report['scene_direct']=request['sceneDirect']
+            if 'partialProbe' in request:
+                env['SLOT_SCENE_PARTIAL_PROBE']='1' if request['partialProbe'] else '0';report['partial_probe']=request['partialProbe']
+            if 'sceneShader' in request:
+                env['SLOT_SCENE_SHADER']=request['sceneShader'];report['scene_shader']=request['sceneShader']
+            if 'returnUpload' in request:
+                env['SLOT_SCENE_RETURN_UPLOAD']=request['returnUpload'];report['return_upload']=request['returnUpload']
+            if 'pngDecoder' in request:
+                env['SLOT_SCENE_PNG_DECODER']=request['pngDecoder'];report['png_decoder']=request['pngDecoder']
+            if 'fontBatch' in request:
+                env['SLOT_FONT_BATCH']='1' if request['fontBatch']=='on' else '0';report['font_batch']=request['fontBatch']
+            if 'homePrefetch' in request:
+                env['SLOT_SCENE_HOME_PREFETCH']='1' if request['homePrefetch']=='on' else '0';report['home_prefetch']=request['homePrefetch']
+            if 'uploadStripes' in request:
+                env['SLOT_SCENE_UPLOAD_STRIPES']='1' if request['uploadStripes']=='on' else '0';report['upload_stripes']=request['uploadStripes']
             if request.get('startup','console')=='home':
                 for key in ('SLOT_SCENE_PREVIEW_SYSTEM','SLOT_SCENE_PREVIEW_TV'):env.pop(key,None)
             else:env.update(SLOT_SCENE_PREVIEW_SYSTEM='nes', SLOT_SCENE_PREVIEW_TV='panasonic')
             logs = tmpfs_logs(job)
+            if request.get('watcherProbe'):
+                env['SLOT_WATCHER_TEST_DIR']=str(logs);report['watcher_probe']=True
             env.update(SDL_NOMOUSE='1',
                        SLOT_SCENE_FRAMELOG=str(logs / 'frames.log'), SLOT_SCENE_STREAMLOG=str(logs / 'stream.tsv'),SLOT_SCENE_ROOMLOG=str(logs/'room-frames.tsv'))
             start(env)

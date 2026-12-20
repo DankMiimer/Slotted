@@ -32,11 +32,14 @@ def digest(path):
 
 
 class Snapshot:
-    def __init__(self, root, name):
+    def __init__(self, root, name, *, data=None, runtime=None,
+                 session_path='system/slot-dev/sessions'):
         if not re.fullmatch(r'[a-zA-Z0-9_-]{1,64}', name):
             raise ValueError('Invalid session name')
         self.root = Path(root).resolve()
-        self.directory = self.root / 'system/slot-dev/sessions' / name
+        self.data = tuple(DATA if data is None else data)
+        self.runtime = tuple(RUNTIME if runtime is None else runtime)
+        self.directory = self.checked(str(Path(session_path) / name))
 
     def checked(self, relative, base=None):
         base = self.root if base is None else base
@@ -49,20 +52,22 @@ class Snapshot:
         result = {}
         for relative in roots:
             path = self.checked(relative)
-            candidates = path.rglob('*') if path.is_dir() else [path]
-            for candidate in candidates:
-                key = str(candidate.relative_to(self.root))
-                self.checked(key)
-                if candidate.is_file():
-                    result[key] = digest(candidate)
+            matches = self.root.glob(relative) if any(c in relative for c in '*?[') else [path]
+            for match in matches:
+                candidates = match.rglob('*') if match.is_dir() else [match]
+                for candidate in candidates:
+                    key = str(candidate.relative_to(self.root))
+                    self.checked(key)
+                    if candidate.is_file():
+                        result[key] = digest(candidate)
         return result
 
     def backup(self):
         if self.directory.exists():
             raise FileExistsError('Keep the existing snapshot: ' + str(self.directory))
         self.directory.mkdir(parents=True)
-        manifest = {'created': time.time(), 'data': self.inventory(DATA),
-                    'runtime': self.inventory(RUNTIME)}
+        manifest = {'created': time.time(), 'data': self.inventory(self.data),
+                    'runtime': self.inventory(self.runtime)}
         for group in ('data', 'runtime'):
             for key, value in manifest[group].items():
                 source = self.checked(key)
@@ -85,7 +90,7 @@ class Snapshot:
         groups = ('data', 'runtime') if runtime else ('data',)
         report = {}
         for group in groups:
-            current = self.inventory(DATA if group == 'data' else RUNTIME)
+            current = self.inventory(self.data if group == 'data' else self.runtime)
             expected = manifest[group]
             report[group] = {'files': len(expected),
                              'changed': [k for k, v in expected.items() if current.get(k) != v],
@@ -104,7 +109,7 @@ class Snapshot:
         report = {'restored': 0, 'modified': 0, 'new': 0, 'preserved': str(park)}
         for group in groups:
             expected = manifest[group]
-            current = self.inventory(DATA if group == 'data' else RUNTIME)
+            current = self.inventory(self.data if group == 'data' else self.runtime)
             for key, value in current.items():
                 if expected.get(key) == value:
                     continue

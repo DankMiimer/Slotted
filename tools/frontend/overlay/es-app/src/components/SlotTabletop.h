@@ -17,6 +17,8 @@ struct SlotTabletopFrame {
     // No camera picked by hand (Select+R3): a seated selected game pans to the overview. Launches
     // (lid >= 0, power or zoom) always pan to the console (handheld screen) or TV, then zoom in.
     bool automatic=true;
+    bool shelfFocus=false; // Portrait shelf gives the loose cartridge a more visible lift.
+    bool dockCameras=false; // Two views over one room and one animation update.
     float pageMs=0,videoBindMs=0; // the frontend's metadata-page drawing / video frame fetch, SLOT_SCENE_FRAMELOG only
     float pageSteps[5]={0,0,0,0,0}; // this frame's page redraws: both, TV page, LCD page, TV video, LCD video (log only)
 };
@@ -67,6 +69,10 @@ bool slot_tabletop_orbit_limits(SlotTabletop*,float limits[2]);
 float slot_tabletop_near(SlotTabletop*);
 // Frames so far that {rendered the 3D scene, reused the cached scene} (only screens redrawn).
 bool slot_tabletop_cache(SlotTabletop*,long counts[2]);
+bool slot_tabletop_menu_quiet(SlotTabletop*);
+// Successful asset builds and shared-record hits: console builds/hits, media builds/hits.
+// SLOT_SCENE_ASSET_POOL=0 retains the unpooled path for controlled comparison.
+bool slot_tabletop_asset_stats(SlotTabletop*,unsigned long long counts[4]);
 // Last frame's milliseconds: waiting for the owner's GPU work, this renderer's CPU work,
 // waiting for this renderer's GPU work (the two glFinish synchronisation points).
 bool slot_tabletop_frame_timing(SlotTabletop*,float ms[3]);
@@ -75,6 +81,10 @@ bool slot_tabletop_frame_timing(SlotTabletop*,float ms[3]);
 // synchronous reopen overlaps the frontend's own re-initialisation. Pixels are unchanged.
 void slot_tabletop_remember_assets(SlotTabletop*);
 void slot_tabletop_predecode_remembered();
+// The frontend's renderer is current again after a game: start uploading the remembered room's
+// decoded textures on a shared context (no-op without a pending return; only with
+// SLOT_SCENE_RETURN_UPLOAD=on).
+void slot_tabletop_return_renderer_ready();
 // Scene texture size {width, height} and MSAA samples (0: 2x supersampled raster).
 bool slot_tabletop_raster(SlotTabletop*,int size[3]);
 bool slot_tabletop_draws(SlotTabletop*,int counts[2]);
@@ -91,9 +101,12 @@ bool slot_tabletop_camera(SlotTabletop*,float values[7]);
 bool slot_tabletop_stream_start(SlotTabletop*);
 bool slot_tabletop_request(SlotTabletop*,const char* system,const char* tv,const char* gbaChoice,
                           const SlotTabletopItem*,int count);
-void slot_tabletop_prefetch(SlotTabletop*,const char* system,const char* tv,const char* gbaChoice);
+// True when that room is now queued or already wanted/queued; false when the bounded queue is full.
+bool slot_tabletop_prefetch(SlotTabletop*,const char* system,const char* tv,const char* gbaChoice);
 bool slot_tabletop_ready(SlotTabletop*);
 bool slot_tabletop_stream_failed(SlotTabletop*);
 // Generation/resource telemetry for native/frontend validation: wanted and active
 // generation, loads, tracked GPU bytes, choreography phase, completed GPU uploads.
 bool slot_tabletop_stream_stats(SlotTabletop*,unsigned long long values[6]);
+// Optional startup-stage timing on the existing tmpfs diagnostic stream.
+void slot_tabletop_startup_mark(const char* stage);

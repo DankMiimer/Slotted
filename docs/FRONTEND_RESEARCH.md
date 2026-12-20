@@ -4,6 +4,19 @@ Last reviewed: 2026-10-13. Purpose: retain useful finds for Art Book Slot's prec
 
 Each entry distinguishes the source's documented behavior from what we should study. Source/readme review is complete for the entries below; comparable navigation timings and frame-by-frame animation studies on their target hardware have not been performed. Keep this file tracked under `docs/`: the repository intentionally ignores `research/`, which contains local reference imagery and device material.
 
+## Socket 0.10.1 on the connected Android phone (24 November 2026)
+
+The supplied APK identifies Socket 0.10.1 as the arm64 Android/Godot build. The same version was already running on the connected phone. We inspected its GBA carousel and observed a swipe from one game to the next in the running app. The release posts explain dual-screen behavior. The single-screen phone gave us a direct view of carousel presentation and motion. [Socket creator page](https://www.patreon.com/cw/SocketLauncher), [creator's project site](https://depmots.com/socket), [dual-screen release](https://www.patreon.com/SocketLauncher/posts/socket-0-8-0-172694519), [dual-screen settings](https://www.patreon.com/SocketLauncher/posts/socket-0-9-0-174740006).
+
+| Observation | Implication for Slotted |
+|---|---|
+| The central cartridge in the phone capture is about 1.5 times as wide as its neighbors. Its label is the sharpest element. Its angle makes the model's thickness apparent. | Move the chosen object toward the viewer, raise it and tilt its label forward. Keep its shelf position recognizable and return the model to real dimensions during insertion. |
+| Neighboring games stay readable as context, and the selected title changes with the object. A single action sits immediately below the title. | Put the game title and current action inside Slotted's TV and leave the models on their shelves. Preserve Slotted's insert, launch and eject sequence. |
+| The phone shows authentic labels next to a personalized label. Their colors and imagery distinguish games faster than the uniformly gray shells do. | Use the user's existing cartridge art where present. Generate compact, colored title labels from local metadata as a fallback until the user adds scans or artwork. |
+| The developer describes dual-screen focus handoff and fixes for first-switch freezes, uneven pacing and shimmering labels. | Use a fixed TV camera and a close-up camera over the same Slotted room. Reuse scene cores, upload labels through the existing worker and measure frame gaps during actual switching. |
+
+The RGDS implementation applies this hierarchy using Slotted's cabinet, models, fonts, input flow and offline label tools. The public posts document Socket's dual-screen features. The tabletop handoff records the Slotted measurements.
+
 ## Highest-value references
 
 | Reference and primary source | Documented find | Application to Art Book Slot |

@@ -22,7 +22,7 @@ class CandidatePackage(unittest.TestCase):
             root=Path(temporary);theme=root/'theme/slotted';theme.mkdir(parents=True)
             (theme/'theme.xml').write_bytes(b'<theme/>');(theme/'_slot').mkdir();(theme/'_slot/model.mesh').write_bytes(b'valuable current full model')
             profile=root/'scene-layouts/gba-pvm.json';profile.parent.mkdir();profile.write_bytes(b'authored camera bytes')
-            names=['tools/frontend/apply.py','tools/frontend/SlotState.h','tools/slot_theme.py','tools/tabletop/install_transition_frontend.py','tools/frontend/persistence.py','docs/SLOTTED_THEME_PLAN.md','docs/TABLETOP_HANDOFF.md','CREDITS.md','LICENSE']
+            names=['tools/frontend/apply.py','tools/frontend/status_patch.py','tools/frontend/idle_patch.py','tools/frontend/room_paint_patch.py','tools/frontend/overlay/es-core/src/SlotFrameActivity.h','tools/frontend/overlay/es-app/src/components/SlotFramePacer.cpp','tools/frontend/SlotState.h','tools/slot_theme.py','tools/tabletop/install_transition_frontend.py','tools/frontend/persistence.py','docs/SLOTTED_THEME_PLAN.md','docs/TABLETOP_HANDOFF.md','CREDITS.md','LICENSE']
             for name in names:
                 target=root/name;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(name.encode())
             binary=root/'candidate';binary.write_bytes(b'\x7fELF\x02\x01'+bytes(12)+b'\xb7\x00'+b''.join(package_candidate.MARKERS))
@@ -30,6 +30,10 @@ class CandidatePackage(unittest.TestCase):
                 output,receipt=package_candidate.build(binary,root/'release')
                 with self.assertRaises(FileExistsError):package_candidate.build(binary,output)
             self.assertEqual(receipt['state'],'candidate-not-installed')
+            self.assertIn('tools/frontend/status_patch.py',json.loads((output/'owned-source.json').read_text()))
+            self.assertIn('tools/frontend/idle_patch.py',json.loads((output/'owned-source.json').read_text()))
+            self.assertIn('tools/frontend/room_paint_patch.py',json.loads((output/'owned-source.json').read_text()))
+            self.assertIn('tools/frontend/overlay/es-core/src/SlotFrameActivity.h',json.loads((output/'owned-source.json').read_text()))
             self.assertEqual((output/'frontend-candidate').read_bytes(),binary.read_bytes())
             for name,sha in json.loads((output/'owned-source.json').read_text()).items():
                 self.assertEqual(hashlib.sha256((output/'source'/name).read_bytes()).hexdigest(),sha)

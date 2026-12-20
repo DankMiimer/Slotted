@@ -8,6 +8,7 @@
 #include "SlotThemeRoot.h"
 #include "SlotRoomSession.h"
 #include "SlotRoomHost.h"
+#include "SlotDisplayProfile.h"
 #include "SlotRoomTiming.h"
 #include "FileData.h"
 #include "SystemData.h"
@@ -19,9 +20,12 @@
 #include "utils/FileSystemUtil.h"
 #include "utils/StringUtil.h"
 #include <GLES2/gl2.h>
+#include <sys/stat.h>
+#include <atomic>
 #include <cmath>
 #include <set>
 #include <sstream>
+#include <thread>
 #include <ctime>
 
 namespace {
@@ -57,9 +61,15 @@ std::string cartridgeChoice(){return !slot::scenePreviewActive() && Settings::ge
 std::string gbaSpChoice(){return !slot::scenePreviewActive() && Settings::getInstance()->getString("subset.slot-gba-sp-model")=="graphicsgeek"?"graphicsgeek":"neilvfx";}
 std::string cartridgeFace(const std::string& path,const std::string& model){
     const auto stem=Utils::FileSystem::getStem(path),directory=Utils::FileSystem::getParent(path);
-    if((model=="snes"||model=="snes-us")&&cartridgeChoice()=="tzakol")
-        return first({directory+"/media/slotcarts/"+stem+".tzakol.png",slot::assetRoot()+"shells/snes-tzakol.png"});
-    return first({directory+"/media/slotcarts/"+stem+".png",slot::assetRoot()+"shells/"+model+".png"});
+    const bool alternate=(model=="snes"||model=="snes-us")&&cartridgeChoice()=="tzakol";
+    const std::string extension=alternate?".tzakol.png":".png";
+    const auto* shelfLabels=std::getenv("SLOT_SHELF_LABELS");
+    const std::string prefix="/storage/roms/";
+    const std::string fallback=shelfLabels&&path.compare(0,prefix.size(),prefix)==0
+        ?std::string(shelfLabels)+"/"+path.substr(prefix.size())+extension
+        :std::string();
+    return first({directory+"/media/slotcarts/"+stem+extension,fallback,
+                  slot::assetRoot()+"shells/"+(alternate?"snes-tzakol":model)+".png"});
 }
 std::string colour() {
     if(slot::scenePreviewActive())return "original";
@@ -204,12 +214,13 @@ std::string SlotPresentation::browseImage(FileData* game) {
     return slot::assetRoot()+"stage/"+style()+"/"+colour()+"/browse-console-"+model+".png";
 }
 
-SlotPresentation::Game SlotPresentation::capture(FileData* game) {
+SlotPresentation::Game SlotPresentation::capture(FileData* game,bool withDetails) {
     Game result;if(!game || game->getType()!=GAME)return result;
     auto* source=game->getSourceFileData();
     result.id=source->getPath();result.name=source->getName();result.system=source->getSystem()->getName();
     result.model=modelFor(result.system,result.id);
     result.face=cartridgeFace(result.id,result.model);
+    if(!withDetails)return result;
     result.cover=first({source->getMetadata(MetaDataId::BoxArt),source->getMetadata(MetaDataId::Thumbnail),source->getMetadata(MetaDataId::TitleShot),source->getMetadata(MetaDataId::Image),result.face});
     result.video=first({source->getMetadata(MetaDataId::Video)});
     result.description=source->getMetadata(MetaDataId::Desc);
@@ -258,22 +269,36 @@ static std::string tableFace(const std::string& id,const std::string& model,cons
 // Tabletop insert/eject durations: the NES adds an approach, slide and press; the PSP its cover.
 static float tableInsertSeconds(const std::string& system){return system=="nes"||system=="psp"?1.6f:1.15f;}
 static float tableEjectSeconds(const std::string& system){return system=="nes"||system=="psp"?1.3f:.95f;}
-void SlotPresentation::browse(const std::vector<FileData*>& games,FileData* selected) {
+void SlotPresentation::browse(const std::vector<FileData*>& games,FileData* selected,int cursorIndex,int listSize) {
     const char* overrideRoot=getenv("SLOT_TABLETOP_ASSETS");mTableRoot=overrideRoot?overrideRoot:slot::assetRoot()+"tabletop";
-    Game cursor=capture(selected);if(cursor.id!=mTableSelected)mTableTVSelected=mTableTVControls=false;mTableSelected=cursor.id;
+    mShelfCursor=cursorIndex;mShelfTotal=listSize;
+    const auto* source=selected&&selected->getType()==GAME?selected->getSourceFileData():nullptr;
+    const std::string id=source?source->getPath():std::string();
+    if(id!=mTableSelected)mTableTVSelected=mTableTVControls=false;
+    mTableSelected=id;
     // Consoles and handhelds with tabletop registrations (top/front loaders, the PlayStation,
     // the slide-in handhelds); those without an authored profile share the SNES layout.
     // Power controls are optional (the PlayStation's button is merged into its controls part).
     static const std::set<std::string> tabled={"snes","n64","nes","psx","md","gb","gbc","gba","nds","psp","pico8"};
-    const auto tableModel=modelFor(cursor.system,"");mTableSystem=tabled.count(tableModel)?tableModel:"";
+    const auto tableModel=source?modelFor(source->getSystem()->getName(),""):std::string();
+    mTableSystem=tabled.count(tableModel)?tableModel:"";
     mTableAvailable=!mTableSystem.empty()
         && (mRoomControls||(style()=="realistic"&&colour()=="original"))
-        && Utils::FileSystem::exists(mTableRoot+"/table/scene.txt")
         && Utils::FileSystem::exists(mTableRoot+"/"+installedTelevision(mTableRoot,mTV->id)+"/scene.txt")
         && !slot_scene::sceneProfileFor(mTableRoot+"/layouts",mTableSystem,mTV->id).path.empty();
     mTableGames.clear();mTableOffsets.clear();int offset=0;
-    for(auto* file:games){Game g=capture(file);const int source=offset++;if(g.id.empty())continue;mTableGames.push_back(g);mTableOffsets.push_back(source);if(mTableGames.size()==12)break;}
-    if(mRoomControls&&!state.inserted().empty()&&!mTableHomes.count(state.inserted()))mTableHomes[state.inserted()]=slot::roomSession().console(mRoomSystem).loadedHome;
+    const int pageSize=slot::shelfPageSize();
+    for(auto* file:games){
+        const int index=offset++;
+        Game game=capture(file,false);
+        if(game.id.empty())continue;
+        mTableGames.push_back(std::move(game));mTableOffsets.push_back(index);
+        if(mTableGames.size()==size_t(pageSize))break;
+    }
+    if(mRoomControls&&!state.inserted().empty()&&!mTableHomes.count(state.inserted())){
+        const int savedHome=slot::roomSession().console(mRoomSystem).loadedHome;
+        mTableHomes[state.inserted()]=std::min(std::max(savedHome,0),pageSize-1);
+    }
     for(size_t i=0;i<mTableGames.size();i++){
         const auto&id=mTableGames[i].id;
         if(!mTableHomes.count(id)||(id!=state.target()&&id!=state.inserted()&&id!=state.desired()))mTableHomes[id]=i;
@@ -294,7 +319,7 @@ bool SlotPresentation::tabletop(const Transform4x4f& trans){
     if(sharedTable&&(sharedTableRoot!=mTableRoot||sharedRoom!=mRoomControls))shutdownTabletop();
     if(!sharedTable){
         SlotRoomProbe probe("tt-open");
-        setenv("SLOT_GBA_SP",gbaSpChoice().c_str(),1);sharedTable=slot_tabletop_open(Renderer::getSDLWindow(),slot::assetRoot().c_str(),mTableRoot.c_str(),mTableSystem.c_str(),tv.c_str(),style()=="cel",colour().c_str(),mRoomControls?Renderer::getWindowWidth():720,mRoomControls?Renderer::slotOutputHeight():480);
+        setenv("SLOT_GBA_SP",gbaSpChoice().c_str(),1);sharedTable=slot_tabletop_open(Renderer::getSDLWindow(),slot::assetRoot().c_str(),mTableRoot.c_str(),mTableSystem.c_str(),tv.c_str(),style()=="cel",colour().c_str(),mRoomControls?slot::roomSceneWidth():720,mRoomControls?slot::roomSceneHeight():480);
         if(sharedTable&&mRoomControls){SlotRoomProbe worldProbe("tt-world");const auto world=mTableRoot+"/layouts/room.world";if(!slot_tabletop_world(sharedTable,Utils::FileSystem::exists(world)?world.c_str():nullptr)){slot_tabletop_close(sharedTable);sharedTable=nullptr;}}
         sharedTableRoot=mTableRoot;sharedRoom=mRoomControls;opened=true;
     }
@@ -364,7 +389,14 @@ bool SlotPresentation::tabletop(const Transform4x4f& trans){
     f.zoom=state.phase()==slot::Phase::Zooming?state.progress():state.phase()==slot::Phase::Launching||state.phase()==slot::Phase::Running?1:0;
     // Optical lid: open while loaded, closed during the one-second prelaunch interval and launch.
     f.lid=state.closing()?1-state.progress():state.preparing()||state.phase()==slot::Phase::Launching||state.phase()==slot::Phase::Running?0:-1;
-    if(mRoomControls){slot::roomQueue(mTable,f);return true;}
+    if(mRoomControls){
+        const bool shelfSelected=f.selected>=0&&mTableGames[f.selected].id!=state.inserted();
+        const bool shelfCard=slot::dualDisplayRequested()&&ready&&!state.busy()&&!state.launching()&&
+            !mTableTVControls&&(shelfSelected||f.selected==-2);
+        mShelfCardIndex=shelfCard?f.selected:-1;
+        slot::roomQueue(mTable,f,false,shelfCard);
+        return true;
+    }
     unsigned frame=slot_tabletop_frame(mTable,f);if(!frame){mTableAvailable=false;return false;}
     // The scene target is a normal bottom-up GL framebuffer; ES quads sample top-down.
     if(!mCarousel){Renderer::setMatrix(trans);texture(frame,0,0,720,mRoomControls?Renderer::getScreenHeight():480,1,1,true);}return true;
@@ -379,7 +411,7 @@ SlotTabletop* SlotPresentation::homeTable(const std::vector<SlotTabletopItem>&it
     if(sharedTable&&(sharedTableRoot!=root||!sharedRoom))shutdownTabletop();
     if(!sharedTable){
         setenv("SLOT_GBA_SP",gbaSpChoice().c_str(),1);
-        sharedTable=slot_tabletop_open(Renderer::getSDLWindow(),slot::assetRoot().c_str(),root.c_str(),"home",tv.c_str(),style()=="cel",colour().c_str(),Renderer::getWindowWidth(),Renderer::slotOutputHeight(),true);
+        sharedTable=slot_tabletop_open(Renderer::getSDLWindow(),slot::assetRoot().c_str(),root.c_str(),"home",tv.c_str(),style()=="cel",colour().c_str(),slot::roomSceneWidth(),slot::roomSceneHeight(),true);
         if(!sharedTable)return nullptr;
         const auto world=root+"/layouts/room.world";
         if(!slot_tabletop_world(sharedTable,Utils::FileSystem::exists(world)?world.c_str():nullptr)
@@ -391,6 +423,34 @@ SlotTabletop* SlotPresentation::homeTable(const std::vector<SlotTabletopItem>&it
         sharedSceneKey=key;
     }
     slot_tabletop_appearance(sharedTable,style()=="cel",colour().c_str());return sharedTable;
+}
+bool SlotPresentation::prefetchTable(SlotTabletop*home,SystemData*system){
+    // The room's key needs layout/TV file probes. On a busy SD card one such open() held the
+    // main thread for 17 s, so this speculative lookup probes on its own short-lived thread
+    // (strings only) and a later frame queues the prefetch.
+    struct Lookup {std::atomic<bool> done{false};bool found=false;std::string inputs,model,tv,gba;};
+    static std::shared_ptr<Lookup> pending;
+    if(!home||!system)return false;
+    const char*overrideRoot=getenv("SLOT_TABLETOP_ASSETS");const std::string root=overrideRoot?overrideRoot:slot::assetRoot()+"tabletop",tvId=televisionProfile()->id;
+    const std::string model=modelFor(system->getName(),""),gba=gbaSpChoice();
+    const bool explicitTV=slot::scenePreviewActive()&&modelFor(slot::scenePreviewSystem(),"")==model;
+    const std::string inputs=root+"|"+model+"|"+tvId+"|"+gba+"|"+(explicitTV?"preview":"");
+    if(!pending||pending->inputs!=inputs){
+        auto lookup=std::make_shared<Lookup>();lookup->inputs=inputs;lookup->model=model;lookup->gba=gba;pending=lookup;
+        // As browse() and tabletop() derive the room for that system's cursor (installedTelevision's rule).
+        try{std::thread([lookup,root,tvId,explicitTV]{
+            static const std::set<std::string> tabled={"snes","n64","nes","psx","md","gb","gbc","gba","nds","psp","pico8"};
+            auto exists=[](const std::string&path){struct stat info;return ::stat(path.c_str(),&info)==0;};
+            auto installed=[&](const std::string&tv){return exists(root+"/"+tv+"/scene.txt")||tv=="panasonic"?tv:std::string("panasonic");};
+            if(tabled.count(lookup->model)&&exists(root+"/"+installed(tvId)+"/scene.txt")){
+                const auto authored=slot_scene::sceneProfileFor(root+"/layouts",lookup->model,tvId);
+                if(!authored.path.empty()){lookup->tv=installed(explicitTV?tvId:authored.tv.empty()?tvId:authored.tv);lookup->found=true;}
+            }
+            lookup->done=true;
+        }).detach();}catch(const std::exception&){lookup->done=true;} // no thread: no prefetch
+        return false;
+    }
+    return pending->done&&pending->found&&slot_tabletop_prefetch(home,pending->model.c_str(),pending->tv.c_str(),pending->gba.c_str());
 }
 void SlotPresentation::cycleCamera(){
     if(!mTableAvailable||!tableReady()||mCarousel||inspecting()||state.busy()||state.launching())return;
@@ -410,8 +470,12 @@ void SlotPresentation::restoreRoomMedia(){
     mDisplayed=capture(file);mSnapshots[mDisplayed.id]=mDisplayed;mLastInserted=mDisplayed.id;
     mStable=1;mDirty=mScreenDirty=true;buildPages();
 }
-void SlotPresentation::controlTV(bool active){
-    mTableTVControls=active;if(active){mTableTVSelected=true;if(state.inserted().empty())for(const auto&game:mTableGames)if(game.id==mTableSelected){mDisplayed=game;buildPages();break;}}
+void SlotPresentation::controlTV(bool active,FileData* selected){
+    mTableTVControls=active;
+    if(active){
+        mTableTVSelected=true;
+        if(state.inserted().empty()&&selected){mDisplayed=capture(selected);buildPages();}
+    }
     mScreenDirty=true;
 }
 static slot_navigation::Direction spatialDirection(int direction){
@@ -481,6 +545,7 @@ void SlotPresentation::eject(){
     state.eject();mDirty=true;
 }
 void SlotPresentation::releaseGraphics() {
+    mRoomPrepared=mRoomPrepareSucceeded=false;
     mTable=nullptr;mTableId.clear();mTableResident.clear();mTableDirty=true;
     if(mNative){slot_native_close(mNative);mNative=nullptr;}mNativeId.clear();mNativeTexture=0;mBoundsReady=false;mNativePose=-1;
     for(int i=0;i<2;i++) {
@@ -715,7 +780,14 @@ void SlotPresentation::screenTabletop(unsigned index){
     if(index==0||!tv||!tv->enabled)mScrollExtent=extent;
     mPageScrolls[index]=!text.empty()&&height>0&&extent>0;
     if(!text.empty()&&height>0){Renderer::pushClipRect(tx,y,tw,height);body.setPosition(tx,y-std::min(mScrollOffset,extent));body.render(trans);Renderer::popClipRect();}
-    if(enabled(5)){foot.setPosition(pad,mScreenHeight-footer+3);pageSize(index,3,width,footer-3);foot.setText("L1 / R1   "+std::to_string(mPage%pages.size()+1)+" / "+std::to_string(pages.size())+"   "+page.label);foot.render(trans);}
+    if(enabled(5)){
+        std::string label="L1 / R1   "+std::to_string(mPage%pages.size()+1)+" / "+std::to_string(pages.size())+"   "+page.label;
+        if(mRoomControls&&slot::dualDisplayRequested()&&!mTableTVControls&&!state.inserted().empty()){
+            const char confirm=BUTTON_OK[0]=='b'?'B':'A',back=BUTTON_BACK[0]=='b'?'B':'A';
+            label=std::string(1,confirm)+"  Play     "+back+"  Eject     "+page.label;
+        }
+        foot.setPosition(pad,mScreenHeight-footer+3);pageSize(index,3,width,footer-3);foot.setText(label);foot.render(trans);
+    }
     Renderer::popClipRect();glBindFramebuffer(GL_FRAMEBUFFER,previous);glViewport(viewport[0],viewport[1],viewport[2],viewport[3]);Renderer::bindTexture(0);
 }
 
@@ -820,8 +892,39 @@ void SlotPresentation::model(float progress,const Transform4x4f& trans) {
     Renderer::setMatrix(trans);texture(mNativeTexture,mNativeRect.x(),mNativeRect.y(),mNativeRect.z(),mNativeRect.w());
 }
 
+void SlotPresentation::prepareRoomFrame(const Transform4x4f&parentTrans){
+    mRoomPrepared=mRoomControls;mRoomPrepareSucceeded=false;
+    mShelfCardIndex=-1;
+    if(mRoomControls&&mTableAvailable){SlotRoomProbe probe("pres-tabletop");mRoomPrepareSucceeded=tabletop(parentTrans*getTransform());}
+}
 void SlotPresentation::render(const Transform4x4f& parentTrans) {
-    if(mTableAvailable){SlotRoomProbe probe("pres-tabletop");if(tabletop(parentTrans*getTransform()))return;}
+    if(mRoomControls&&mRoomPrepared){
+        mRoomPrepared=false;
+        if(mRoomPrepareSucceeded){
+            const bool tvSelected=mShelfCardIndex==-2;
+            if(tvSelected||mShelfCardIndex>=0){
+                const auto tag="SHELF  /  "+Utils::String::toUpper(mTableSystem);
+                if(tvSelected)mShelfCard.paint(mWindow,tag,"TV controls","","Open controls","D-pad  Browse");
+                else if(size_t(mShelfCardIndex)<mTableGames.size()){
+                    const auto& game=mTableGames[mShelfCardIndex];
+                    const int pageSize=slot::shelfPageSize();
+                    const int page=mShelfCursor/pageSize+1,total=(mShelfTotal+pageSize-1)/pageSize;
+                    const std::string position="Game "+std::to_string(mShelfCursor+1)+" of "+std::to_string(mShelfTotal);
+                    const std::string pageLabel="Page "+std::to_string(page)+" / "+std::to_string(total);
+                    if(mInspectOpen)mShelfCard.paint(mWindow,"SHELF  /  INSPECT",game.name,position,"Put back","D-pad  Turn",pageLabel,true);
+                    else {
+                        const bool loaded=!state.inserted().empty();
+                        std::string hint=total>1?"D-pad  Browse    L1 / R1  Page":"D-pad  Browse";
+                        hint+=BUTTON_BACK[0]=='b'?"    B  ":"    A  ";
+                        hint+=loaded?"Eject":"Back";
+                        mShelfCard.paint(mWindow,tag,game.name,position,loaded?"Swap game":"Insert game",hint,pageLabel);
+                    }
+                }
+            }
+            return;
+        }
+    }
+    else if(mTableAvailable){SlotRoomProbe probe("pres-tabletop");if(tabletop(parentTrans*getTransform()))return;}
     if(!hasScene())return;
     if(!mStageLoaded)loadStage();
     const auto trans=parentTrans*getTransform();Renderer::setMatrix(trans);

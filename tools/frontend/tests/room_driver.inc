@@ -6,9 +6,13 @@
 #include "SystemData.h"
 #include <fstream>
 #include <sstream>
+#include "status_widgets.inc"
 #include <map>
 #include <vector>
 #include <cstring>
+// Animation timestamps follow the logical input script, not the variable count
+// of preparation frames. Flight still advances with a fixed delta while waiting.
+static float roomTestClock=0;
 static void roomTestBootstrap(int width,int height){
     static bool saved=false;const char*out=getenv("SLOT_ROOM_TEST_OUTPUT");if(saved||!out)return;saved=true;
     SDL_Surface*image=SDL_CreateRGBSurfaceWithFormat(0,width,height,32,SDL_PIXELFORMAT_RGBA32);glPixelStorei(GL_PACK_ALIGNMENT,1);glReadPixels(0,0,width,height,GL_RGBA,GL_UNSIGNED_BYTE,image->pixels);
@@ -23,9 +27,10 @@ static void roomTestFrame(Window*window,SlotTabletop*scene,const SlotTabletopFra
             const char*script=getenv("SLOT_ROOM_TEST_SCRIPT"),*output=getenv("SLOT_ROOM_TEST_OUTPUT");if(!script||!output)return;
             out=output;std::ifstream in(script);std::string line;
             while(std::getline(in,line)){std::istringstream row(line);Action a;if(row>>a.at>>a.kind>>a.arg)actions.push_back(a);}
-            log.open(out+"/frames.tsv");log<<"frame\tsystem\tview\tgui\tselected\tcamera\tphase\ttables\tvisible\tinserted\tglerror\n";
+            log.open(out+"/frames.tsv");log<<"frame\tsystem\tview\tgui\tselected\tcamera\tphase\ttables\tvisible\tinserted\tglerror\tconsole_builds\tconsole_hits\tmedia_builds\tmedia_hits\n";
         }
     };static Driver driver;if(driver.out.empty())return;
+    if(driver.number>5)roomTestStatusWidgets(window,driver.out);
     auto key=[](SDL_Keycode key,bool down){SDL_Event e={};e.type=down?SDL_KEYDOWN:SDL_KEYUP;e.key.state=down?SDL_PRESSED:SDL_RELEASED;e.key.keysym.sym=key;e.key.keysym.scancode=SDL_GetScancodeFromKey(key);SDL_PushEvent(&e);};
     for(auto i=driver.releases.begin();i!=driver.releases.end();)if(i->second<=driver.number){key(i->first,false);i=driver.releases.erase(i);}else ++i;
     auto save=[&](unsigned fbo,int w,int h,const std::string&name){
@@ -42,7 +47,8 @@ static void roomTestFrame(Window*window,SlotTabletop*scene,const SlotTabletopFra
             auto i=keys.find(action.arg);if(i!=keys.end()){key(i->second,true);driver.releases.push_back({i->second,driver.number+3});}
         }else if(action.kind=="seek"){
             int target=-2;
-            if(action.arg!="tv"){
+            if(action.arg.compare(0,5,"cart:")==0)target=std::stoi(action.arg.substr(5));
+            else if(action.arg!="tv"){
                 int index=0;std::set<std::string>models;
                 for(auto*system:ViewController::get()->getSystemListView()->getObjects()){
                     const auto model=system->isCollection()?"":slot::roomModel(system->getName());if(model.empty()||!models.insert(model).second)continue;
@@ -50,7 +56,8 @@ static void roomTestFrame(Window*window,SlotTabletop*scene,const SlotTabletopFra
                 }
             }
             if(frame.selected==target)continue;
-            SlotTabletopFocus anchors[16];const int count=slot_tabletop_focus_points(scene,anchors,16,frame.cameraView);
+            const int reference=frame.cameraView>=0?frame.cameraView:slot_tabletop_default_view(scene);
+            SlotTabletopFocus anchors[16];const int count=slot_tabletop_focus_points(scene,anchors,16,reference);
             std::vector<slot_navigation::Point>points;for(int i=0;i<count;i++)points.push_back({anchors[i].item,anchors[i].x,anchors[i].y,true});
             struct Node{int id;SDL_Keycode first;};std::vector<Node>queue={{frame.selected,0}};std::set<int>seen={frame.selected};
             const slot_navigation::Direction directions[]={slot_navigation::Direction::Left,slot_navigation::Direction::Right,slot_navigation::Direction::Up,slot_navigation::Direction::Down};
@@ -66,6 +73,7 @@ static void roomTestFrame(Window*window,SlotTabletop*scene,const SlotTabletopFra
     }
     const auto state=ViewController::get()->getState();auto*system=state.getSystem();int counts[2]={};slot_tabletop_world_stats(scene,counts);unsigned long long stats[6]={};slot_tabletop_stream_stats(scene,stats);
     const auto inserted=system?slot::roomSession().console(slot::roomModel(system->getName())).media.inserted():"";
-    driver.log<<driver.number<<'\t'<<(system?system->getName():"")<<'\t'<<int(state.viewing)<<'\t'<<window->getGuiStackSize()<<'\t'<<frame.selected<<'\t'<<frame.cameraView<<'\t'<<stats[4]<<'\t'<<counts[0]<<'\t'<<counts[1]<<'\t'<<inserted<<'\t'<<glGetError()<<'\n';driver.log.flush();
-    if(ready&&!seeking)driver.number++;SDL_Delay(16);
+    unsigned long long assets[4]={};slot_tabletop_asset_stats(scene,assets);
+    driver.log<<driver.number<<'\t'<<(system?system->getName():"")<<'\t'<<int(state.viewing)<<'\t'<<window->getGuiStackSize()<<'\t'<<frame.selected<<'\t'<<frame.cameraView<<'\t'<<stats[4]<<'\t'<<counts[0]<<'\t'<<counts[1]<<'\t'<<inserted<<'\t'<<glGetError();for(auto value:assets)driver.log<<'\t'<<value;driver.log<<'\n';driver.log.flush();
+    if(ready&&!seeking)driver.number++;roomTestClock=driver.number/60.f;SDL_Delay(16);
 }

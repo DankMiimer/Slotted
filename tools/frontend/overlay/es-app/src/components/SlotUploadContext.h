@@ -8,7 +8,14 @@ struct SlotUploadContext {
     unsigned (*destroyContext)(void*,void*)=nullptr;
     unsigned (*destroySurface)(void*,void*)=nullptr;
     bool create(){
-        library=SDL_LoadObject("libEGL.so.1");if(!library)library=SDL_LoadObject("libmali.so");if(!library)return false;
+        // Some ROCKNIX builds ship an intentionally empty libEGL dispatcher.
+        // A successfully opened object is not evidence it supplies EGL functions.
+        for(const char*name:{"libEGL.so.1","libmali.so.1","libmali.so.0","libmali.so"}){
+            library=SDL_LoadObject(name);
+            if(library&&SDL_LoadFunction(library,"eglGetCurrentDisplay"))break;
+            if(library)SDL_UnloadObject(library);library=nullptr;
+        }
+        if(!library)return false;
         auto at=[&](const char*n){return SDL_LoadFunction(library,n);};
         auto getDisplay=(void*(*)())at("eglGetCurrentDisplay"),getContext=(void*(*)())at("eglGetCurrentContext");
         auto query=(unsigned(*)(void*,void*,int,int*))at("eglQueryContext");

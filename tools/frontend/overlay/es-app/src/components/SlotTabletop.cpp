@@ -1,5 +1,6 @@
 // Textured GLES2 scene. Source geometry stays resident; all nodes share camera/depth (MIT).
 #include "SlotTabletop.h"
+#include "SlotFrameWake.h"
 #include "SlotSceneMath.h"
 #include "SlotVoxel.h"
 #include "SlotTabletopLayout.h"
@@ -13,17 +14,29 @@
 #include "SlotSceneDepth.h"
 #include "SlotSystemFlight.h"
 #include "SlotUploadContext.h"
+#include "SlotPngDecode.h"
+#include "SlotAssetPool.h"
+#include "SlotLabelCache.h"
+#include "SlotResourceBudget.h"
+#include "SlotGpuTiming.h"
+#include "SlotDecodeQueue.h"
+#include "SlotImageFootprint.h"
+#include "SlotPixelCache.h"
+#include "SlotRoomTiming.h"
 #include <functional>
 #include <future>
+#include <chrono>
 #define SDL_USE_BUILTIN_OPENGL_DEFINITIONS 1
 #include <SDL_opengles2.h>
 extern "C" SDL_Surface* IMG_Load(const char*);
+extern "C" SDL_Surface* IMG_Load_RW(SDL_RWops*,int);
 #include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <sstream>
 #include <map>
 #include <memory>
 #include <set>
@@ -46,14 +59,19 @@ struct RetiredGpu {
 };
 struct GpuResource {
     GLuint id;bool texture;size_t bytes;std::shared_ptr<RetiredGpu> retired;
-    GpuResource(GLuint n,bool t,size_t b,std::shared_ptr<RetiredGpu> r):id(n),texture(t),bytes(b),retired(std::move(r)){retired->bytes+=bytes;}
+    const std::string source; // original image path, not pixels; follows pooled mesh leases
+    GpuResource(GLuint n,bool t,size_t b,std::shared_ptr<RetiredGpu> r,const std::string&path):id(n),texture(t),bytes(b),retired(std::move(r)),source(path){retired->bytes+=bytes;}
     ~GpuResource(){std::lock_guard<std::mutex> lock(retired->mutex);retired->names.emplace_back(texture,id);retired->bytes-=bytes;}
 };
 using Gpu=std::shared_ptr<GpuResource>;
 struct Mesh {GLuint vertices=0,indices=0,texture=0;unsigned count=0;bool glass=false,hidden=false,sharedVertices=false;Vec low={},high={};Gpu vertexLease,indexLease,textureLease;};
 struct Model {std::vector<Mesh> parts;Vec low={},high={},glassLow={},glassHigh={};};
-struct Media {Mesh shell,label;float units=1;std::array<float,4> crop={{0,0,1,1}};bool cutout=false;};
-struct Item {std::string id,model,face;GLuint texture=0;float hover=0,hoverVelocity=0,lift=0,tilt=0,fade=1;Mat pose=identity();Gpu textureLease;};
+struct MediaAsset {Mesh shell,label;float units=1;std::array<float,4> crop={{0,0,1,1}};bool cutout=false;int triangles=0;};
+struct Media:MediaAsset {
+    std::shared_ptr<const MediaAsset> asset;
+    explicit Media(std::shared_ptr<const MediaAsset> held):MediaAsset(*held),asset(std::move(held)){}
+};
+struct Item {std::string id,model,face,faceVersion;GLuint texture=0;float hover=0,hoverVelocity=0,lift=0,tilt=0,fade=1;Mat pose=identity();Gpu textureLease;};
 struct Flap {Mesh mesh;FlapSection section;};
 // One queued draw; `offset` 1/2 pulls labels/LCDs forward by that polygon offset; `fade` < 1
 // blends it over what lies behind (see submit); `screen` is a live TV/LCD picture.
@@ -61,13 +79,26 @@ struct DrawCall {const Mesh*mesh;Mat model;GLuint texture;bool unlit,paint,cutou
 // `table` turns the model frame into its resting pose; rest/top are its lowest and highest
 // points in that pose (mm, relative to the placement origin).
 // lcdCorners: each registered screen's top-left, top-right, bottom-right, bottom-left (model units).
-struct Console {std::string name;Model model;Mesh power,led,lid;std::vector<Mesh> lcds;std::vector<std::array<Vec,4>> lcdCorners;std::vector<Flap> flaps;float flapSlot=0,flapClearance=0;Mat table=identity();float rest=0,top=0;};
+struct ConsoleAsset {std::string name;Model model;Mesh power,led,lid;std::vector<Mesh> lcds;std::vector<std::array<Vec,4>> lcdCorners;std::vector<Flap> flaps;float flapSlot=0,flapClearance=0;Mat table=identity();float rest=0,top=0;int triangles=0;};
+struct Console:ConsoleAsset {
+    std::shared_ptr<const ConsoleAsset> asset;
+    Console()=default;
+    explicit Console(std::shared_ptr<const ConsoleAsset> held):ConsoleAsset(*held),asset(std::move(held)){}
+};
 // A console on Slotted's home table: its model (regional variants allowed), table pose and hover.
 struct HomeItem {std::string model;Console console;Placement at;float hover=0,hoverVelocity=0,lift=0;Mat pose=identity();};
+size_t labelAllowance(){
+    if(const char*v=getenv("SLOT_SCENE_LABEL_CACHE"))if(std::strcmp(v,"off")==0)return 0;
+    std::ifstream in("/proc/meminfo");std::string line;
+    while(std::getline(in,line))if(line.find("MemTotal:")==0){std::istringstream value(line.substr(9));unsigned long long kb=0;value>>kb;return sceneLabelBudget(kb);}
+    return sceneLabelBudget(0);
+}
 struct ScenePool {
     std::shared_ptr<RetiredGpu> retired=std::make_shared<RetiredGpu>();std::mutex mutex;
     std::map<std::string,std::weak_ptr<GpuResource>> images;
     std::map<std::string,Model> rooms;std::deque<std::string> roomLru;
+    AssetPool<ConsoleAsset> consoles;AssetPool<MediaAsset> media;
+    LabelCache<GpuResource> labels{labelAllowance()};
 };
 struct SceneStream;struct RoomWorld;
 std::vector<unsigned char> bytes(const std::string& path){std::ifstream f(path,std::ios::binary|std::ios::ate);if(!f)throw std::runtime_error("Missing scene asset: "+path);auto n=f.tellg();if(n<0||n>128*1024*1024)throw std::runtime_error("Invalid asset size: "+path);std::vector<unsigned char>d((size_t)n);f.seekg(0);if(n&&!f.read((char*)d.data(),n))throw std::runtime_error("Truncated asset: "+path);return d;}
@@ -118,7 +149,13 @@ GLuint link(const char*vs,const char*fs,std::initializer_list<const char*> attri
 // discard-free build is 1.9x (overview) to 4.5x (cartridge view) faster with identical pixels.
 // Only cut-out labels (PSP UMD window) use the clipped build.
 // uHole draws a live screen as transparent black into the cached scene (see composite()).
+// The plain build serves the common draw state: realistic style, no paint colour, not a screen
+// or hole, lit, full texture window. There the generic build's window divide, paint, CRT, cel,
+// unlit and hole terms all have weight exactly 0 (or divide/multiply by exactly 1), so dropping
+// them leaves the same arithmetic and pixels while shading far less per pixel (RG34XXSP probes:
+// the moving cartridge's shading 1.4-1.9x cheaper with a lean program).
 struct Shading {GLuint program=0;GLint vp=-1,model=-1,textured=-1,unlit=-1,cel=-1,crop=-1,window=-1,paintOn=-1,paint=-1,cutout=-1,texture=-1,hole=-1,crt=-1;};
+Shading plainProgram(bool clipped);
 Shading program(bool clipped){
     const char* vs="attribute vec3 aP,aN,aC;attribute vec2 aUV;uniform mat4 uVP,uModel;varying mediump vec3 n,c;varying mediump vec2 uv;void main(){gl_Position=uVP*uModel*vec4(aP,1.0);vec3 d=vec3(dot(uModel[0].xyz,uModel[0].xyz),dot(uModel[1].xyz,uModel[1].xyz),dot(uModel[2].xyz,uModel[2].xyz));n=mat3(uModel)*(aN/max(d,vec3(.000001)));c=aC;uv=aUV;}";
     const bool derivatives=std::strstr((const char*)glGetString(GL_EXTENSIONS),"GL_OES_standard_derivatives")!=nullptr;
@@ -133,6 +170,20 @@ Shading program(bool clipped){
     s.vp=at("uVP");s.model=at("uModel");s.textured=at("uTextured");s.unlit=at("uUnlit");s.cel=at("uCel");s.crop=at("uCrop");s.window=at("uWindow");s.paintOn=at("uPaintOn");s.paint=at("uPaint");s.cutout=at("uCutout");s.texture=at("uTexture");s.hole=at("uHole");s.crt=at("uCrt");
     return s;
 }
+// clipped keeps the generic clipped build's discard. (Blending cut-away texels with alpha 0
+// instead was not pixel-identical: a PSP label's cut-away part also covers other UMDs.)
+Shading plainProgram(bool clipped){
+    const char* vs="attribute vec3 aP,aN,aC;attribute vec2 aUV;uniform mat4 uVP,uModel;varying mediump vec3 n,c;varying mediump vec2 uv;void main(){gl_Position=uVP*uModel*vec4(aP,1.0);vec3 d=vec3(dot(uModel[0].xyz,uModel[0].xyz),dot(uModel[1].xyz,uModel[1].xyz),dot(uModel[2].xyz,uModel[2].xyz));n=mat3(uModel)*(aN/max(d,vec3(.000001)));c=aC;uv=aUV;}";
+    const std::string fs=std::string("precision mediump float;varying mediump vec3 n,c;varying mediump vec2 uv;uniform sampler2D uTexture;uniform float uTextured,uCutout,uUnlit;uniform vec4 uCrop;void main(){")+
+        "vec2 st=clamp(uv,0.0,1.0);vec4 tex=texture2D(uTexture,uCrop.xy+st*uCrop.zw);"+(clipped?"if(uCutout>0.5&&tex.a<0.5)discard;":"")+
+        "vec3 color=mix(c,tex.rgb,uTextured);float light=max(0.0,dot(normalize(n),normalize(vec3(-.45,.8,.5))));gl_FragColor=vec4(color*mix(.43+.57*light,1.0,uUnlit),1.0);}";
+    GLuint p=link(vs,fs.c_str(),{"aP","aN","aC","aUV"},"Plain scene shader link failed");
+    Shading s;s.program=p;auto at=[p](const char*name){return glGetUniformLocation(p,name);};
+    s.vp=at("uVP");s.model=at("uModel");s.textured=at("uTextured");s.crop=at("uCrop");s.cutout=at("uCutout");s.texture=at("uTexture");s.unlit=at("uUnlit");
+    return s;
+}
+// SLOT_SCENE_SHADER=generic always uses the generic build (same-binary A/B only).
+bool plainShaders(){static const bool on=!(getenv("SLOT_SCENE_SHADER")&&std::strcmp(getenv("SLOT_SCENE_SHADER"),"generic")==0);return on;}
 // Exact same-size copy of the cached scene (texel centres from gl_FragCoord need highp past 1024).
 struct Copy {GLuint program=0;GLint texture=-1,size=-1;};
 Copy copyProgram(){
@@ -148,17 +199,31 @@ struct SlotTabletop {
     // The 3D scene renders into scene* (screens cut out as alpha 0); `target` is the composited
     // frame. While nothing moves, the cached scene is reused and only the screens are redrawn.
     GLuint sceneTexture=0,sceneFbo=0;Copy copy;std::vector<DrawCall> cached;Mat cachedView=identity();bool cacheValid=false,reuse=true;
-    long rendered=0,reused=0,partials=0; // frames that rendered the scene / reused the cache / of the rendered, re-rendered only a moved region
+    // With no live screen in view the scene buffer itself is the frame (see submit). It may only
+    // be handed out while it holds no screen holes; `output` is this frame's texture.
+    bool sceneHoles=false,sceneLinear=false;GLuint output=0;
+    struct DockView {
+        Mat matrix=identity();
+        Vec point={},eye={};
+        bool cameraReady=false;
+        std::vector<DrawCall> previous,visible;
+    } dock[2];
+    bool firstFrameReported=false;
+    long rendered=0,reused=0,partials=0,directs=0; // frames that rendered the scene / reused the cache / of the rendered, re-rendered only a moved region / output the scene buffer uncomposited
     float frameTiming[3]={0,0,0}; // slot_tabletop_frame_timing
     // SLOT_SCENE_GPU_TIMING=1: GL_EXT_disjoint_timer_query around the scene pass and the
     // composite, read back two frames later and averaged in the frame log (evidence only).
-    GLuint gpuQueries[2][2]={{0,0},{0,0}};bool gpuIssued[2][2]={{false,false},{false,false}};int gpuSlot=0,gpuKind[2]={0,0};
+    GLuint gpuQueries[2][2]={{0,0},{0,0}};slot_scene::GpuQuerySample gpuQueryState[2][2];int gpuSlot=0,gpuKind[2]={0,0};
+    unsigned gpuAccepted=0,gpuUnavailable=0,gpuDisjoint=0,gpuRejected=0,gpuBadLogged=0;
     double logGpu[3]={0,0,0};int logGpuCount[3]={0,0,0}; // full scene, partial scene, composite
     // Draws of each mesh (by its index buffer) on this render context, and the tiny target the
     // warm-up draws into (see warmMeshes).
     std::map<const GpuResource*,std::pair<std::weak_ptr<GpuResource>,int>> drawUses;GLuint warmFbo=0,warmColour=0;
     std::map<const GpuResource*,std::pair<std::weak_ptr<GpuResource>,unsigned>> warmOffsets;
     FILE*frameLog=nullptr;double logFrontend=0,logScene=0,logPage=0,logBind=0,logStart=0,logSteps[5]={0,0,0,0,0};int logFrames=0,logRendered=0,logPartials=0; // SLOT_SCENE_FRAMELOG
+    double logPartialDraws=0,logPartialTriangles=0,logPartialArea=0;int logDirects=0; // per partial re-render: issued draws/triangles (faded twice), scissor share; direct-output frames
+    Shading probeShading[2]; // SLOT_SCENE_PARTIAL_PROBE only: lean lit and bare texture programs
+    Shading plain[2]; // plain builds of shading[] for the common draw state (see plainProgram)
     // Raster is 2x the logical size (supersampled), or 1x with `samples` on-tile MSAA samples.
     int logicalWidth=720,logicalHeight=480,samples=0;bool npotMips=false;float anisotropy=0;
     std::string root,prepared,system,tv,error,paint;bool cel=false,ignoreLayout=false,reducedMotion=false,crt=false;
@@ -166,8 +231,10 @@ struct SlotTabletop {
     std::shared_ptr<SceneStream> stream;std::map<std::string,Gpu> imageLeases;
     std::shared_ptr<RoomWorld> world; // owner only; preparation cores never mutate room positions
     std::function<void()> checkPreparation,beginUpload,endUpload;
-    std::function<SDL_Surface*(const std::string&)> takeDecoded; // pixels the stream decoded ahead
-    std::map<std::string,GLuint> textures,labelTextures;std::map<std::string,Media> media;
+    std::function<void()> paceUpload; // speculative (prefetch) loads only: waits between row stripes, see image()
+    std::function<std::shared_ptr<SDL_Surface>(const std::string&)> takeDecoded; // pixels the stream decoded ahead
+    std::function<void(const char*,const std::string&,const std::string&)> resourceEvent;
+    std::map<std::string,GLuint> textures,labelTextures;std::map<std::string,std::string> labelVersions;std::map<std::string,Media> media;
     // consoles[0] is the authored layout console; [1] its regional variant (US SNES, JP Mega Drive).
     Console consoles[2];int consoleCount=1;float layoutBottom=0; // authored console's base height, mm
     // A borrowed layout's cartridge nodes rest its own media: lowest face (shell z, mm).
@@ -206,35 +273,122 @@ struct UploadScope {
     SlotTabletop*s;explicit UploadScope(SlotTabletop*scene):s(scene){if(s->beginUpload)s->beginUpload();}
     ~UploadScope(){if(s->endUpload)s->endUpload();}
 };
-Gpu lease(SlotTabletop*s,GLuint name,bool texture,size_t size){return std::make_shared<GpuResource>(name,texture,size,s->pool->retired);}
+Gpu lease(SlotTabletop*s,GLuint name,bool texture,size_t size,const std::string&source={}){return std::make_shared<GpuResource>(name,texture,size,s->pool->retired,source);}
 // RGBA pixels of a scene texture; CPU only, never touches GL.
 // RGB stays RGB24 (uploaded as GL_RGB, same samples); other layouts become RGBA32.
 // Not libpng: in the frontend, libpng16 is already loaded by FreeType with its zlib
 // imports split between FreeImage's bundled zlib and the system one, which crashed
 // (see tools/frontend/tests/SlotPng.h). IMG_Load keeps the proven decoder.
-SDL_Surface*decodeImage(const std::string&path){
-    SDL_Surface*raw=IMG_Load(path.c_str());if(!raw)throw std::runtime_error("Cannot load texture: "+path);openStep("png","img-imgload");
-    if(raw->format->format==SDL_PIXELFORMAT_RGB24)return raw;
-    SDL_Surface*p=SDL_ConvertSurfaceFormat(raw,SDL_PIXELFORMAT_RGBA32,0);SDL_FreeSurface(raw);if(!p)throw std::runtime_error(SDL_GetError());return p;
+using Surface=std::shared_ptr<SDL_Surface>;
+size_t surfaceBytes(const SDL_Surface*p){return p?size_t(p->pitch)*p->h:0;}
+std::atomic<size_t> decodedLive{0},decodedPeak{0};
+SDL_Surface*cachedPixels(const std::string&path){
+    // Experimental: isolated decode wins have not improved full frontend startup.
+    const char*setting=getenv("SLOT_SCENE_PIXEL_CACHE");if(!setting||(std::strcmp(setting,"auto")!=0&&*setting!='/'))return nullptr;
+    std::string cache=path+".sqoi";
+    if(setting&&*setting=='/'){
+        const auto end=path.find_last_of('/'),begin=end==std::string::npos?end:path.find_last_of('/',end-1);
+        if(begin==std::string::npos||end==std::string::npos)return nullptr;
+        const auto parent=path.substr(begin+1,end-begin-1);if(parent.empty()||parent=="."||parent=="..")return nullptr;
+        cache=std::string(setting)+"/"+parent+"/"+path.substr(end+1)+".sqoi";
+    }
+    {std::ifstream present(cache,std::ios::binary);if(!present)return nullptr;}
+    static const bool supported=[](){
+        const unsigned char qoi[]={113,111,105,102,0,0,0,1,0,0,0,1,3,0,254,1,2,3,0,0,0,0,0,0,0,1};
+        auto*rw=SDL_RWFromConstMem(qoi,sizeof qoi);if(!rw)return false;auto*p=IMG_Load_RW(rw,1);const bool ok=p&&p->w==1&&p->h==1;if(p)SDL_FreeSurface(p);return ok;
+    }();if(!supported)return nullptr;
+    SlotStartupProbe lookup("pixel-cache-lookup",path);
+    try{
+        slot_scene::pixels::Payload payload;if(!slot_scene::pixels::read(path,cache,payload))return nullptr;
+        SlotStartupProbe decode("pixel-cache-hit",path);
+        auto*rw=SDL_RWFromConstMem(payload.bytes.data(),int(payload.bytes.size()));if(!rw)return nullptr;
+        SDL_Surface*p=IMG_Load_RW(rw,1);if(!p)return nullptr;
+        if(p->w!=int(payload.width)||p->h!=int(payload.height)){SDL_FreeSurface(p);return nullptr;}
+        const auto format=payload.channels==3?SDL_PIXELFORMAT_RGB24:SDL_PIXELFORMAT_RGBA32;
+        if(p->format->format!=format){auto*converted=SDL_ConvertSurfaceFormat(p,format,0);SDL_FreeSurface(p);p=converted;}
+        return p;
+    }catch(const std::exception&){return nullptr;} // Optional derivative never replaces the source error path.
+}
+// SLOT_SCENE_PNG_DECODER=sdl decodes every PNG with SDL_image (same-binary A/B only).
+bool wuffsPng(){static const bool on=!(getenv("SLOT_SCENE_PNG_DECODER")&&std::strcmp(getenv("SLOT_SCENE_PNG_DECODER"),"sdl")==0);return on;}
+Surface decodeImage(const std::string&path){
+    SlotStartupProbe decodeProbe("texture-decode",path);
+    // Prepared-pixel and Wuffs surfaces already have the final RGB24/RGBA32 layout.
+    SDL_Surface*raw=cachedPixels(path);bool normalized=raw!=nullptr;
+    if(!raw&&wuffsPng()){raw=slotDecodePng(path);normalized=raw!=nullptr;}
+    if(!raw)raw=IMG_Load(path.c_str());if(!raw)throw std::runtime_error("Cannot load texture: "+path);openStep("png","img-imgload");
+    SDL_Surface*p=raw;
+    if(!normalized&&raw->format->format!=SDL_PIXELFORMAT_RGB24){p=SDL_ConvertSurfaceFormat(raw,SDL_PIXELFORMAT_RGBA32,0);SDL_FreeSurface(raw);if(!p)throw std::runtime_error(SDL_GetError());}
+    const size_t size=surfaceBytes(p),live=decodedLive.fetch_add(size)+size;size_t peak=decodedPeak.load();
+    while(peak<live&&!decodedPeak.compare_exchange_weak(peak,live)){}
+    return Surface(p,[size](SDL_Surface*image){SDL_FreeSurface(image);decodedLive-=size;});
 }
 std::string imageKey(const SlotTabletop*s,const std::string&path){return path+"|"+std::to_string(s->npotMips)+"|"+std::to_string(s->anisotropy);}
-bool pooled(const SlotTabletop*s,const std::string&path){std::lock_guard<std::mutex> lock(s->pool->mutex);auto i=s->pool->images.find(imageKey(s,path));return i!=s->pool->images.end()&&!i->second.expired();}
-// A synchronous open (startup, return from a game) blocks the first room frame on
-// its textures. While it runs, the large prepared models' textures decode on worker
-// threads in parallel with the rest of the load; image() takes them when it gets
-// there. The stream worker's preparations are unchanged.
-using Decodes=std::map<std::string,std::future<SDL_Surface*>>;
-thread_local Decodes*openDecodes=nullptr;
-// Decodes started when a game exited (main thread only): the first room frame after
-// the game reopens the same table and TV, and the next open adopts these; the first
-// item sync after it adopts the labels (returnLabels) and frees the rest.
-Decodes returnDecodes,returnLabels;
-void drain(Decodes&decodes){for(auto&d:decodes){try{SDL_FreeSurface(d.second.get());}catch(...){}}decodes.clear();}
-struct OpenDecodes {
-    Decodes decodes;
-    OpenDecodes():decodes(std::move(returnDecodes)){returnDecodes.clear();openDecodes=&decodes;}
-    ~OpenDecodes(){openDecodes=nullptr;drain(decodes);}
+// Pool lifetime is one GL share group. Editor uploads restart the frontend, so
+// changed sources/registrations cannot reuse an older group's assets. Include
+// both source and registration roots and sampling settings for variant safety.
+bool shareAssets(){const char*setting=getenv("SLOT_SCENE_ASSET_POOL");return !setting||std::strcmp(setting,"0")!=0;}
+std::string assetKey(const SlotTabletop*s,const std::string&path,const std::string&name){return imageKey(s,path)+"|"+s->prepared+"|"+name;}
+std::string labelKey(const SlotTabletop*s,const std::string&path,const std::string&version){return imageKey(s,path)+"|label|"+version;}
+bool pooled(const SlotTabletop*s,const std::string&path,bool label=false){const auto revision=label?labelFileRevision(path):std::string();if(label&&revision.empty())return false;std::lock_guard<std::mutex> lock(s->pool->mutex);auto i=s->pool->images.find(label?labelKey(s,path,revision):imageKey(s,path));return i!=s->pool->images.end()&&!i->second.expired();}
+bool memoryPressure(); // defined with the stream's unified-memory policy
+void labelEvent(SlotTabletop*s,const char*event,const std::string&path){
+    static FILE*file=[]()->FILE*{const char*p=getenv("SLOT_SCENE_STREAMLOG");return p?std::fopen((std::string(p)+".labels.tsv").c_str(),"a"):nullptr;}();if(!file)return;
+    const auto stats=s->pool->labels.stats();std::fprintf(file,"%u\t%s\t%s\tbytes=%zu limit=%zu count=%zu hits=%llu\n",SDL_GetTicks(),event,path.c_str(),stats.bytes,stats.limit,stats.count,stats.hits);std::fflush(file);
+}
+bool boundedDecodes(){const char*v=getenv("SLOT_SCENE_DECODE_QUEUE");return !v||std::strcmp(v,"legacy")!=0;}
+FILE*decodeLog(){static FILE*file=[]()->FILE*{const char*p=getenv("SLOT_SCENE_STREAMLOG");return p?std::fopen((std::string(p)+".decode.tsv").c_str(),"a"):nullptr;}();return file;}
+double monotonicMs(){return std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();}
+void decodeMilestone(const char*event,const char*scope){if(auto*f=decodeLog()){std::fprintf(f,"%u\t%s\t%s\t%s\tmonotonic_ms=%.3f live=%zu peak=%zu\n",SDL_GetTicks(),event,scope,boundedDecodes()?"bounded":"legacy",monotonicMs(),decodedLive.load(),decodedPeak.load());std::fflush(f);}}
+size_t decodeAllowance(){
+    unsigned long long kb=0;std::ifstream in("/proc/meminfo");std::string line;
+    while(std::getline(in,line))if(line.find("MemTotal:")==0){std::istringstream value(line.substr(9));value>>kb;break;}
+    unsigned ceiling=0;if(const char*p=getenv("SLOT_SCENE_DECODE_BUDGET_MB")){
+        if(!std::strcmp(p,"32"))ceiling=32;else if(!std::strcmp(p,"64"))ceiling=64;else if(!std::strcmp(p,"256"))ceiling=256;
+    }
+    return sceneDecodeCeiling(sceneDecodeBudget(kb),ceiling);
+}
+struct DecodeBatch {
+    std::unique_ptr<DecodeQueue<SDL_Surface>> queue;
+    std::map<std::string,std::future<Surface>> legacy;
+    const char*scope;
+    explicit DecodeBatch(const char*name):scope(name){if(boundedDecodes())queue.reset(new DecodeQueue<SDL_Surface>(decodeAllowance(),sceneDecodeWorkers(std::thread::hardware_concurrency()),decodeImage,surfaceBytes));}
+    void log(const char*event){
+        auto*file=decodeLog();if(!file)return;
+        const auto stats=queue?queue->stats():DecodeQueue<SDL_Surface>::Stats{};
+        std::fprintf(file,"%u\t%s\t%s\t%s\tmonotonic_ms=%.3f live=%zu peak=%zu reserved=%zu peak_reserved=%zu budget=%zu decoded=%u consumed=%u evicted=%u running=%u\n",SDL_GetTicks(),event,scope,queue?"bounded":"legacy",monotonicMs(),decodedLive.load(),decodedPeak.load(),stats.used,stats.peak,stats.limit,stats.decoded,stats.consumed,stats.evicted,stats.running);std::fflush(file);
+    }
+    void add(const std::string&path){if(queue)queue->add(path,imageFootprint(path));else if(!legacy.count(path))legacy[path]=std::async(std::launch::async,decodeImage,path);}
+    Surface take(const std::string&path){
+        Surface p;
+        if(queue){queue->add(path,imageFootprint(path));p=queue->take(path);}
+        else{auto i=legacy.find(path);if(i!=legacy.end()){p=i->second.get();legacy.erase(i);}}
+        if(!p&&queue)clear(); // unforecastable/oversize images load alone through the same decoder
+        log("take");return p;
+    }
+    void clear(){if(queue)queue->cancel();for(auto&d:legacy)try{d.second.get();}catch(...){}legacy.clear();}
+    ~DecodeBatch(){clear();log("destroy");}
 };
+thread_local DecodeBatch*openDecodes=nullptr;
+// Prepared assets and labels share one admission budget. Both open and first
+// item sync retain the batch, so no independent label queue can starve the TV.
+std::shared_ptr<DecodeBatch> returnDecodes,returnLabels;
+struct OpenDecodes {
+    std::shared_ptr<DecodeBatch> decodes;
+    OpenDecodes():decodes(returnDecodes?std::move(returnDecodes):std::make_shared<DecodeBatch>("startup")){openDecodes=decodes.get();decodes->log("open-begin");}
+    ~OpenDecodes(){openDecodes=nullptr;decodes->log("open-end");}
+};
+// Smaller room maps (tools/tabletop/pixel_room_textures.py): SLOT_SCENE_ROOM_TEXTURES=DIR reads
+// DIR/<room>/<texture>, =pixel an in-theme <room>/pixel/<texture>, where present; otherwise the
+// original. One value per process, so pools and caches never mix the two.
+std::string roomTexture(const std::string&folder,const std::string&texture){
+    static const std::string variants=[]{const char*p=getenv("SLOT_SCENE_ROOM_TEXTURES");return std::string(p&&std::strcmp(p,"full")!=0?p:"");}();
+    if(!variants.empty()){
+        const std::string path=variants=="pixel"?folder+"/pixel/"+texture:variants+"/"+folder.substr(folder.find_last_of('/')+1)+"/"+texture;
+        if(exists(path))return path;
+    }
+    return folder+"/"+texture;
+}
 // Texture files of one prepared model (its scene.txt), empty if unreadable.
 std::vector<std::string> preparedTextures(const std::string&folder){
     std::vector<std::string> paths;std::ifstream f(folder+"/scene.txt");std::string magic;unsigned count=0;float bounds;
@@ -243,7 +397,7 @@ std::vector<std::string> preparedTextures(const std::string&folder){
     for(unsigned i=0;i<count;i++){
         std::string file,texture;int glass;if(!(f>>file>>texture>>glass))break;
         if(texture=="-"||texture.find('/')!=std::string::npos||texture.find("..")!=std::string::npos)continue;
-        paths.push_back(folder+"/"+texture);
+        paths.push_back(roomTexture(folder,texture));
     }
     return paths;
 }
@@ -252,34 +406,101 @@ void prefetchPrepared(SlotTabletop*s,const std::string&key){
     const std::string folder=s->prepared+"/"+key;
     {std::lock_guard<std::mutex> lock(s->pool->mutex);if(s->pool->rooms.count(folder))return;}
     for(const auto&path:preparedTextures(folder))
-        if(!openDecodes->count(path)&&!s->textures.count(path)&&!pooled(s,path))(*openDecodes)[path]=std::async(std::launch::async,decodeImage,path);
+        if(!s->textures.count(path)&&!pooled(s,path))openDecodes->add(path);
 }
-struct ReturnAssets {std::string prepared,table,tv;std::vector<std::string> labels;} returnAssets;
+struct ReturnAssets {std::string prepared,table,tv;std::vector<std::string> labels,models;} returnAssets;
+bool returnModels(){const char*p=getenv("SLOT_SCENE_RETURN_MODELS");return !p||std::strcmp(p,"off")!=0;}
+// Game return: once the frontend's renderer is back, a worker with its own shared context
+// uploads the reopening room's TV, table and console textures as their decodes finish, with
+// image()'s GL calls and parameters, into a pool the room adopts when it opens (image() then
+// finds them under the same key). The open waits for the worker; anything it skipped is
+// decoded and uploaded by the open as before. Off by default (SLOT_SCENE_RETURN_UPLOAD=on):
+// on the RG34XXSP the open shrank 1.38 -> 0.94 s but the first room frame only ~35 ms, since
+// the four cores are saturated by PNG decoding during the return (RETURN_TIMELINE_20261029.md).
+bool returnUploads(){const char*p=getenv("SLOT_SCENE_RETURN_UPLOAD");return p&&std::strcmp(p,"on")==0;}
+// SLOT_SCENE_UPLOAD_STRIPES=0 uploads speculative images in one call, as before (same-binary A/B only).
+bool uploadStripes(){static const bool on=!(getenv("SLOT_SCENE_UPLOAD_STRIPES")&&std::strcmp(getenv("SLOT_SCENE_UPLOAD_STRIPES"),"0")==0);return on;}
+struct ReturnUpload {
+    std::shared_ptr<ScenePool> pool=std::make_shared<ScenePool>();std::vector<Gpu> held;
+    std::shared_ptr<DecodeBatch> decodes;SlotUploadContext context;std::thread worker;
+    std::vector<std::string> paths;bool npotMips=false;float anisotropy=0;
+    void run(){
+        if(!context.bind()){decodeMilestone("return-upload-failed","context");return;}
+        while(!paths.empty()){
+            const size_t before=paths.size();std::string path;Surface p=decodes->queue->takeReady(paths,path);
+            if(paths.size()==before)break; // canceled, or none of them queued any more
+            if(!p)continue; // failed decode: the open reports it as before
+            const bool rgb=p->format->format==SDL_PIXELFORMAT_RGB24;const GLenum format=rgb?GL_RGB:GL_RGBA;
+            GLint maxSize=0;glGetIntegerv(GL_MAX_TEXTURE_SIZE,&maxSize);
+            if(p->w>maxSize||p->h>maxSize||(p->pitch!=p->w*(rgb?3:4)&&p->pitch!=((p->w*(rgb?3:4)+3)&~3)))continue;
+            const double began=monotonicMs();
+            GLuint t=0;glGenTextures(1,&t);glBindTexture(GL_TEXTURE_2D,t);glPixelStorei(GL_UNPACK_ALIGNMENT,p->pitch==p->w*(rgb?3:4)?1:4);
+            const int imageWidth=p->w,imageHeight=p->h;
+            glTexImage2D(GL_TEXTURE_2D,0,format,imageWidth,imageHeight,0,format,GL_UNSIGNED_BYTE,p->pixels);p.reset();
+            glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+            const bool pot=((imageWidth&(imageWidth-1))==0&&(imageHeight&(imageHeight-1))==0)||npotMips;
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,pot?GL_LINEAR_MIPMAP_LINEAR:GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);if(pot)glGenerateMipmap(GL_TEXTURE_2D);
+            if(pot&&anisotropy>1)glTexParameterf(GL_TEXTURE_2D,0x84FE,anisotropy); // GL_TEXTURE_MAX_ANISOTROPY_EXT
+            glFinish(); // complete before another context samples it
+            if(glGetError()!=GL_NO_ERROR){glDeleteTextures(1,&t);continue;}
+            auto lease=std::make_shared<GpuResource>(t,true,(size_t)imageWidth*imageHeight*4*(pot?4.f/3:1),pool->retired,path);held.push_back(lease);
+            {std::lock_guard<std::mutex> lock(pool->mutex);pool->images[path+"|"+std::to_string(npotMips)+"|"+std::to_string(anisotropy)]=lease;}
+            char detail[64];std::snprintf(detail,sizeof(detail),"%s upload_ms=%.1f",path.substr(path.rfind('/',path.rfind('/')-1)+1).c_str(),monotonicMs()-began);decodeMilestone("return-uploaded",detail);
+        }
+        context.unbind();
+    }
+    void finish(){if(worker.joinable())worker.join();}
+    // Exit or a newer game: stop waiting for decodes nobody will open any more.
+    ~ReturnUpload(){if(worker.joinable()){if(decodes&&decodes->queue)decodes->queue->cancel();worker.join();}}
+};
+std::unique_ptr<ReturnUpload> returnUpload;
 GLuint image(SlotTabletop*s,const std::string&path,bool label=false){
     if(s->checkPreparation)s->checkPreparation();
     auto&cache=label?s->labelTextures:s->textures;
-    if(path.empty())return 0;auto found=cache.find(path);if(found!=cache.end())return found->second;
-    const std::string key=imageKey(s,path);
-    {std::lock_guard<std::mutex> lock(s->pool->mutex);auto i=s->pool->images.find(key);if(i!=s->pool->images.end())if(auto held=i->second.lock()){s->imageLeases[path]=held;cache[path]=held->id;return held->id;}}
+    if(path.empty())return 0;const auto version=label?labelFileRevision(path):std::string();auto found=cache.find(path);
+    if(found!=cache.end()&&(!label||(!version.empty()&&s->labelVersions[path]==version)))return found->second;
+    const std::string key=label?labelKey(s,path,version):imageKey(s,path);
+    if(label&&memoryPressure())s->pool->labels.clear();
+    Gpu reused;
+    if(label&&!version.empty())reused=s->pool->labels.find(key);
+    if(reused)labelEvent(s,"warm-hit",path);
+    if(!reused&&(!label||!version.empty())){std::lock_guard<std::mutex> lock(s->pool->mutex);auto i=s->pool->images.find(key);if(i!=s->pool->images.end())reused=i->second.lock();}
+    if(reused){s->imageLeases[path]=reused;cache[path]=reused->id;if(label)s->labelVersions[path]=version;return reused->id;}
     const std::string step=path.substr(path.rfind('/',path.rfind('/')-1)+1);openStep(step.c_str(),"img-before");
-    SDL_Surface*p=s->takeDecoded?s->takeDecoded(path):nullptr;
-    if(!p&&openDecodes){auto found=openDecodes->find(path);if(found!=openDecodes->end()){auto decode=std::move(found->second);openDecodes->erase(found);p=decode.get();}}
+    Surface p=s->takeDecoded?s->takeDecoded(path):Surface{};
+    if(!p&&openDecodes)p=openDecodes->take(path);
+    const Uint64 decodeBegan=SDL_GetPerformanceCounter();
     if(!p)p=decodeImage(path);openStep(step.c_str(),"img-decode");
-    GLint maxSize;glGetIntegerv(GL_MAX_TEXTURE_SIZE,&maxSize);if(p->w>maxSize||p->h>maxSize){SDL_FreeSurface(p);throw std::runtime_error("Source texture exceeds GLES limit");}
+    if(s->resourceEvent){char detail[160];std::snprintf(detail,sizeof(detail),"decode_ms=%.1f cpu_bytes=%zu width=%d height=%d",1000.0*(SDL_GetPerformanceCounter()-decodeBegan)/SDL_GetPerformanceFrequency(),size_t(p->pitch)*p->h,p->w,p->h);s->resourceEvent("image",path,detail);}
+    GLint maxSize;glGetIntegerv(GL_MAX_TEXTURE_SIZE,&maxSize);if(p->w>maxSize||p->h>maxSize)throw std::runtime_error("Source texture exceeds GLES limit");
     // CPU decode never owns the render context. A speculative upload waits for
     // a reusable room frame; system/launch flight pauses all GPU preparation.
-    std::unique_ptr<UploadScope> upload;try{upload.reset(new UploadScope(s));}catch(...){SDL_FreeSurface(p);throw;}
+    std::unique_ptr<UploadScope> upload(new UploadScope(s));
     // SDL rows are tightly packed or padded to 4 bytes (RGB24 with a width not divisible by 4).
     const bool rgb=p->format->format==SDL_PIXELFORMAT_RGB24;const GLenum format=rgb?GL_RGB:GL_RGBA;
-    if(p->pitch!=p->w*(rgb?3:4)&&p->pitch!=((p->w*(rgb?3:4)+3)&~3)){SDL_FreeSurface(p);throw std::runtime_error("Unexpected texture row pitch: "+path);}
+    if(p->pitch!=p->w*(rgb?3:4)&&p->pitch!=((p->w*(rgb?3:4)+3)&~3))throw std::runtime_error("Unexpected texture row pitch: "+path);
     GLuint t=0;glGenTextures(1,&t);glBindTexture(GL_TEXTURE_2D,t);glPixelStorei(GL_UNPACK_ALIGNMENT,p->pitch==p->w*(rgb?3:4)?1:4);
-    glTexImage2D(GL_TEXTURE_2D,0,format,p->w,p->h,0,format,GL_UNSIGNED_BYTE,p->pixels);glPixelStorei(GL_UNPACK_ALIGNMENT,1);openStep(step.c_str(),"img-upload");
-    bool pot=((p->w&(p->w-1))==0&&(p->h&(p->h-1))==0)||s->npotMips;
+    const int imageWidth=p->w,imageHeight=p->h;
+    // A prefetch's 4096^2 upload held the driver ~0.3 s and stalled a visible room frame up to
+    // 219 ms. Speculative images go in ~4 MB row stripes, the next after a later reused frame
+    // (at once when a request now awaits this room). Same bytes; mipmaps follow the last stripe.
+    const int stripe=s->paceUpload&&uploadStripes()?std::max(1,int((4u<<20)/p->pitch)):imageHeight;
+    if(stripe>=imageHeight)glTexImage2D(GL_TEXTURE_2D,0,format,imageWidth,imageHeight,0,format,GL_UNSIGNED_BYTE,p->pixels);
+    else{
+        glTexImage2D(GL_TEXTURE_2D,0,format,imageWidth,imageHeight,0,format,GL_UNSIGNED_BYTE,nullptr);
+        try{for(int y=0;y<imageHeight;y+=stripe){if(y)s->paceUpload();glTexSubImage2D(GL_TEXTURE_2D,0,0,y,imageWidth,std::min(stripe,imageHeight-y),format,GL_UNSIGNED_BYTE,static_cast<const unsigned char*>(p->pixels)+size_t(y)*p->pitch);}}
+        catch(...){glDeleteTextures(1,&t);glPixelStorei(GL_UNPACK_ALIGNMENT,1);throw;}
+    }
+    p.reset(); // client pixels are consumed; mipmaps use the GPU texture
+    glPixelStorei(GL_UNPACK_ALIGNMENT,1);openStep(step.c_str(),"img-upload");
+    bool pot=((imageWidth&(imageWidth-1))==0&&(imageHeight&(imageHeight-1))==0)||s->npotMips;
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,pot?GL_LINEAR_MIPMAP_LINEAR:GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);if(pot)glGenerateMipmap(GL_TEXTURE_2D);
-    if(openStepsLogging()){glFinish();openStep(step.c_str(),"img-mipmap+finish");}
+    if(openStepsLogging()){if(const char*v=getenv("SLOT_SCENE_OPEN_SYNC"))if(std::strcmp(v,"1")==0)glFinish();openStep(step.c_str(),"img-mipmap");}
     if(pot&&s->anisotropy>1)glTexParameterf(GL_TEXTURE_2D,0x84FE,s->anisotropy); // GL_TEXTURE_MAX_ANISOTROPY_EXT
-    auto held=lease(s,t,true,(size_t)p->w*p->h*4*(pot?4.f/3:1));SDL_FreeSurface(p);s->imageLeases[path]=held;
-    {std::lock_guard<std::mutex> lock(s->pool->mutex);s->pool->images[key]=held;}cache[path]=t;return t;
+    auto held=lease(s,t,true,(size_t)imageWidth*imageHeight*4*(pot?4.f/3:1),path);s->imageLeases[path]=held;
+    {std::lock_guard<std::mutex> lock(s->pool->mutex);s->pool->images[key]=held;}cache[path]=t;
+    if(label){s->labelVersions[path]=version;if(!version.empty()&&version==labelFileRevision(path)&&!memoryPressure())s->pool->labels.remember(path,key,held,held->bytes);labelEvent(s,"upload",path);}
+    return t;
 }
 Mesh mesh(SlotTabletop*s,const std::string&path,const std::string&texture=""){
     if(s->checkPreparation)s->checkPreparation();
@@ -321,7 +542,7 @@ Model prepared(SlotTabletop*s,const std::string&key){
     std::string folder=s->prepared+"/"+key;std::ifstream f(folder+"/scene.txt");std::string magic;unsigned count;Model m;
     if(!(f>>magic>>count)||magic!="SCTABLETOP1"||count>64)throw std::runtime_error("Missing/invalid prepared scene: "+folder);
     f>>m.low.x>>m.low.y>>m.low.z>>m.high.x>>m.high.y>>m.high.z>>m.glassLow.x>>m.glassLow.y>>m.glassLow.z>>m.glassHigh.x>>m.glassHigh.y>>m.glassHigh.z;
-    for(unsigned i=0;i<count;i++){std::string file,texture;int glass;if(!(f>>file>>texture>>glass)||file.find('/')!=std::string::npos||file.find("..")!=std::string::npos||texture.find('/')!=std::string::npos||texture.find("..")!=std::string::npos)throw std::runtime_error("Invalid prepared scene part");Mesh p=mesh(s,folder+"/"+file,texture=="-"?"":folder+"/"+texture);p.glass=(glass&1)!=0;p.hidden=(glass&2)!=0;m.parts.push_back(p);}
+    for(unsigned i=0;i<count;i++){std::string file,texture;int glass;if(!(f>>file>>texture>>glass)||file.find('/')!=std::string::npos||file.find("..")!=std::string::npos||texture.find('/')!=std::string::npos||texture.find("..")!=std::string::npos)throw std::runtime_error("Invalid prepared scene part");Mesh p=mesh(s,folder+"/"+file,texture=="-"?"":roomTexture(folder,texture));p.glass=(glass&1)!=0;p.hidden=(glass&2)!=0;m.parts.push_back(p);}
     // Three table assets and three TVs are independent room resources. A
     // three-entry limit evicts the PVM when a saved layout uses another table;
     // the streamer's byte budget and memory reserve govern their retention.
@@ -380,15 +601,14 @@ std::string mediaBase(const std::string&root,const std::string&name){
     const bool alternate=name=="snes-tzakol"||name=="snes-us-tzakol",ea=name=="md-ea";
     return root+"/consoles/"+mediaFolder(name)+(alternate?"/media-tzakol":ea?"/media-ea":"/media");
 }
-Media&media(SlotTabletop*s,const std::string&name){
-    auto found=s->media.find(name);if(found!=s->media.end())return found->second;
+MediaAsset loadMedia(SlotTabletop*s,const std::string&name){
     OpticalRegistration optical;
     if(opticalRegistration(name,optical)){
-        Media m;m.units=units(name);discMeshes(s,m.units,optical.radius,optical.thickness,m.shell,m.label);
-        return s->media.emplace(name,std::move(m)).first->second;
+        MediaAsset m;m.units=units(name);discMeshes(s,m.units,optical.radius,optical.thickness,m.shell,m.label);
+        return m;
     }
     bool alternate=name=="snes-tzakol"||name=="snes-us-tzakol",ea=name=="md-ea";
-    Media m;m.units=units(mediaFolder(name));std::string base=mediaBase(s->root,name);m.shell=mesh(s,base+".mesh");
+    MediaAsset m;m.units=units(mediaFolder(name));std::string base=mediaBase(s->root,name);m.shell=mesh(s,base+".mesh");
     if(exists(base+"-label.mesh"))m.label=mesh(s,base+"-label.mesh");
     else if(name=="snes-us")m.label=labelQuad(s,m.units,0,22.7213115f,42.0224719f,18.7540984f,9.53f);
     else if(name=="nes")m.label=labelQuad(s,m.units,16.0927152f,20.4462687f,28.013245f,44.8626866f,9.03f);
@@ -414,7 +634,23 @@ Media&media(SlotTabletop*s,const std::string&name){
     else if(name=="md-jp")m.crop={{50.f/360,24.f/270,261.f/360,207.f/270}};
     else if(ea)m.crop={{96.f/360,3.f/270,207.f/360,221.f/270}};
     if(alternate)m.crop={{88.f/360,6.f/245,187.f/360,114.f/245}};
-    return s->media.emplace(name,std::move(m)).first->second;
+    return m;
+}
+Media&media(SlotTabletop*s,const std::string&name){
+    auto found=s->media.find(name);if(found!=s->media.end())return found->second;
+    const std::string key=assetKey(s,mediaBase(s->root,name),name);
+    auto held=shareAssets()?s->pool->media.find(key):std::shared_ptr<const MediaAsset>();
+    if(held)s->triangles+=held->triangles;
+    else{
+        const int before=s->triangles;auto value=loadMedia(s,name);value.triangles=s->triangles-before;
+        // Publication crosses GL contexts, not just CPU threads. Procedural
+        // labels/discs and the final control-index rewrite can outlive the last
+        // upload scope; finish a new asset before another context can find it.
+        if(shareAssets())glFinish();
+        if(!shareAssets())++s->pool->media.builds;
+        held=shareAssets()?s->pool->media.publish(key,std::move(value)):std::make_shared<const MediaAsset>(std::move(value));
+    }
+    return s->media.emplace(name,Media(std::move(held))).first->second;
 }
 // Queued in frame order; submit() issues them once the camera's near plane is known.
 void draw(SlotTabletop*s,const Mesh&m,const Mat&model,GLuint texture=0,bool unlit=false,const std::array<float,4>&crop={{0,0,1,1}},bool paint=false,int offset=0,bool cutout=false,const std::array<float,4>&window={{0,0,1,1}}){
@@ -459,7 +695,9 @@ void drawIndices(const SlotTabletop*s,const Mesh&m){
     for(unsigned offset=0;offset<m.count;offset+=batch)glDrawElements(GL_TRIANGLES,std::min(batch,m.count-offset),GL_UNSIGNED_SHORT,(void*)(uintptr_t(offset)*sizeof(uint16_t)));
 }
 void issue(SlotTabletop*s,const DrawCall&c,int&active,int&offset,bool hole=false){
-    const Mesh&m=*c.mesh;countDraw(s,m);const int clipped=c.cutout;const Shading&p=s->shading[clipped];if(clipped!=active){glUseProgram(p.program);active=clipped;}
+    const Mesh&m=*c.mesh;countDraw(s,m);const int clipped=c.cutout;
+    const bool plain=s->plain[clipped].program&&!hole&&!c.screen&&!c.paint&&!s->cel&&c.window==std::array<float,4>{{0,0,1,1}};
+    const Shading&p=plain?s->plain[clipped]:s->shading[clipped];if(clipped+2*plain!=active){glUseProgram(p.program);active=clipped+2*plain;}
     if(c.offset!=offset){if(c.offset){glEnable(GL_POLYGON_OFFSET_FILL);glPolygonOffset(-c.offset,-c.offset);}else glDisable(GL_POLYGON_OFFSET_FILL);offset=c.offset;}
     glUniform4fv(p.window,1,c.window.data());glUniform1f(p.cutout,c.cutout?1:0);glUniform1f(p.hole,hole?1:0);
     glUniform1f(p.crt,s->crt&&c.screen&&!hole?1:0);
@@ -537,7 +775,7 @@ bool sameScene(const SlotTabletop*s){
 struct GpuTimerApi {
     using Gen=void(*)(GLsizei,GLuint*);using Begin=void(*)(GLenum,GLuint);using End=void(*)(GLenum);
     using Getu=void(*)(GLuint,GLenum,GLuint*);using Get64=void(*)(GLuint,GLenum,uint64_t*);
-    Gen gen=nullptr;Begin begin=nullptr;End end=nullptr;Getu getu=nullptr;Get64 get64=nullptr;bool ready=false;
+    Gen gen=nullptr;Begin begin=nullptr;End end=nullptr;Getu getu=nullptr;Get64 get64=nullptr;bool ready=false;unsigned counterBits=0;
 };
 const GpuTimerApi&gpuTimer(){
     static const GpuTimerApi api=[]{
@@ -545,7 +783,9 @@ const GpuTimerApi&gpuTimer(){
         const char*extensions=(const char*)glGetString(GL_EXTENSIONS);if(!extensions||!std::strstr(extensions,"GL_EXT_disjoint_timer_query"))return a;
         a.gen=(GpuTimerApi::Gen)SDL_GL_GetProcAddress("glGenQueriesEXT");a.begin=(GpuTimerApi::Begin)SDL_GL_GetProcAddress("glBeginQueryEXT");
         a.end=(GpuTimerApi::End)SDL_GL_GetProcAddress("glEndQueryEXT");a.getu=(GpuTimerApi::Getu)SDL_GL_GetProcAddress("glGetQueryObjectuivEXT");
-        a.get64=(GpuTimerApi::Get64)SDL_GL_GetProcAddress("glGetQueryObjectui64vEXT");a.ready=a.gen&&a.begin&&a.end&&a.getu&&a.get64;return a;
+        a.get64=(GpuTimerApi::Get64)SDL_GL_GetProcAddress("glGetQueryObjectui64vEXT");
+        using Getiv=void(*)(GLenum,GLenum,GLint*);auto getiv=(Getiv)SDL_GL_GetProcAddress("glGetQueryivEXT");
+        if(a.gen&&a.begin&&a.end&&a.getu&&a.get64&&getiv){GLint bits=0;getiv(0x88BF,0x8864/*GL_QUERY_COUNTER_BITS_EXT*/,&bits);if(bits>0){a.counterBits=std::min(64,bits);a.ready=true;}}return a;
     }();
     return api;
 }
@@ -554,14 +794,33 @@ void gpuCollect(SlotTabletop*s){
     const auto&t=gpuTimer();if(!t.ready)return;
     if(!s->gpuQueries[0][0])t.gen(4,&s->gpuQueries[0][0]);
     GLint disjoint=0;glGetIntegerv(0x8FBB/*GL_GPU_DISJOINT_EXT*/,&disjoint);
+    if(disjoint)for(auto&slot:s->gpuQueryState)for(auto&sample:slot)sample.invalidate();
+    struct Result{uint64_t ns;double wall;int query,kind;};Result results[2];unsigned count=0;
     for(int q=0;q<2;q++){
-        if(!s->gpuIssued[s->gpuSlot][q])continue;s->gpuIssued[s->gpuSlot][q]=false;
+        auto&sample=s->gpuQueryState[s->gpuSlot][q];if(!sample.pending)continue;
         GLuint available=0;t.getu(s->gpuQueries[s->gpuSlot][q],0x8867/*GL_QUERY_RESULT_AVAILABLE_EXT*/,&available);
-        if(!available||disjoint)continue;uint64_t ns=0;t.get64(s->gpuQueries[s->gpuSlot][q],0x8866/*GL_QUERY_RESULT_EXT*/,&ns);
-        const int kind=q==1?2:s->gpuKind[s->gpuSlot];s->logGpu[kind]+=ns/1e6;s->logGpuCount[kind]++;
+        if(!available){++s->gpuUnavailable;continue;}
+        const Uint64 began=sample.began;if(!sample.complete()){++s->gpuDisjoint;continue;}
+        uint64_t ns=0;t.get64(s->gpuQueries[s->gpuSlot][q],0x8866/*GL_QUERY_RESULT_EXT*/,&ns);
+        const Uint64 now=SDL_GetPerformanceCounter();
+        const double wall=began&&now>=began?1000.0*(now-began)/SDL_GetPerformanceFrequency():-1;
+        results[count++]={ns,wall,q,q==1?2:s->gpuKind[s->gpuSlot]};
+    }
+    // Validate the read window too: a clock/power change between the first
+    // disjoint check and result collection invalidates the collected batch.
+    if(count){glGetIntegerv(0x8FBB,&disjoint);if(disjoint){for(auto&slot:s->gpuQueryState)for(auto&sample:slot)sample.invalidate();s->gpuDisjoint+=count;return;}}
+    for(unsigned i=0;i<count;i++){
+        const auto&r=results[i];
+        if(!gpuSamplePlausible(r.ns,r.wall,t.counterBits)){
+            ++s->gpuRejected;
+            if(s->frameLog&&s->gpuBadLogged<16){++s->gpuBadLogged;std::fprintf(s->frameLog,"   gpu-rejected: slot=%d kind=%d gpu_ms=%.6f wall_ms=%.6f\n",s->gpuSlot,r.query,r.ns/1e6,r.wall);}
+            continue;
+        }
+        ++s->gpuAccepted;
+        s->logGpu[r.kind]+=r.ns/1e6;s->logGpuCount[r.kind]++;
     }
 }
-void gpuBegin(SlotTabletop*s,int q){const auto&t=gpuTimer();if(t.ready){t.begin(0x88BF/*GL_TIME_ELAPSED_EXT*/,s->gpuQueries[s->gpuSlot][q]);s->gpuIssued[s->gpuSlot][q]=true;}}
+bool gpuBegin(SlotTabletop*s,int q){const auto&t=gpuTimer();if(!t.ready)return false;auto&sample=s->gpuQueryState[s->gpuSlot][q];if(sample.pending||!sample.begin(SDL_GetPerformanceCounter()))return false;t.begin(0x88BF/*GL_TIME_ELAPSED_EXT*/,s->gpuQueries[s->gpuSlot][q]);return true;}
 void gpuEnd(){const auto&t=gpuTimer();if(t.ready)t.end(0x88BF);}
 // Scene-pixel rectangle (x0,y0,x1,y1; GL origin) of a call's mesh box under `view`; false when
 // a corner is at or behind the eye, where the projected box is no bound.
@@ -606,6 +865,8 @@ bool partialScene(const SlotTabletop*s,int rect[4]){
     if(rect[2]<=rect[0]||rect[3]<=rect[1])return false;
     return (rect[2]-rect[0])*(rect[3]-rect[1])<=s->width*s->height*6/10;
 }
+// SLOT_SCENE_DIRECT=0 always composites, even with no live screen in view (A/B evidence only).
+bool directOutput(){static const bool on=!(getenv("SLOT_SCENE_DIRECT")&&std::strcmp(getenv("SLOT_SCENE_DIRECT"),"0")==0);return on;}
 // The frame: the cached scene copied as is, then each live screen blended in through the hole
 // it left (source x (1 - hole alpha) + cached colour), so anything in front of a screen,
 // including a faded cart, still covers it; finally alpha is made opaque for the frontend.
@@ -621,6 +882,50 @@ void composite(SlotTabletop*s,const std::vector<char>&visible,int&active,int&off
     for(size_t i=0;i<s->calls.size();i++)if(s->calls[i].screen&&visible[i])issue(s,s->calls[i],active,offset);
     glDisable(GL_BLEND);glColorMask(GL_FALSE,GL_FALSE,GL_FALSE,GL_TRUE);glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
     glDepthMask(GL_TRUE);glEnable(GL_DEPTH_TEST);
+}
+// SLOT_SCENE_PARTIAL_PROBE=1 (diagnostic only; it adds GPU passes): before each partial re-render,
+// three throwaway passes into the same scissored region, each completed with glFinish: clear only,
+// the moved draws only, and every draw except faded ones. The real render then redraws the whole
+// region, so the frame is unchanged. Rows go to <SLOT_SCENE_FRAMELOG>.probe.tsv with the GPU clock.
+bool partialProbe(){static const bool on=getenv("SLOT_SCENE_PARTIAL_PROBE")&&std::strcmp(getenv("SLOT_SCENE_PARTIAL_PROBE"),"1")==0;return on;}
+FILE*probeLog(){static FILE*file=[]()->FILE*{const char*p=getenv("SLOT_SCENE_FRAMELOG");FILE*f=p?std::fopen((std::string(p)+".probe.tsv").c_str(),"a"):nullptr;if(f)std::fprintf(f,"monotonic_ms\tgpu_mhz\tarea\tdraws\tmoved\tclear_ms\tmoved_ms\topaque_ms\tculled_ms\tlean_ms\tbare_ms\treal_ms\n");return f;}();return file;}
+double finishedMs(){glFinish();return 1000.0*SDL_GetPerformanceCounter()/SDL_GetPerformanceFrequency();}
+struct PartialProbe {bool active=false;unsigned mhz=0,draws=0,moved=0;double area=0,at=0,ms[6]={0,0,0,0,0,0};};
+// Probe-only programs for the moved draws: textured lit shading without the window/crop, paint,
+// CRT and cel terms, and a bare texture fetch. Their pixels are always overwritten.
+Shading probeProgram(bool lit){
+    const char* vs="attribute vec3 aP,aN,aC;attribute vec2 aUV;uniform mat4 uVP,uModel;varying mediump vec3 n,c;varying mediump vec2 uv;void main(){gl_Position=uVP*uModel*vec4(aP,1.0);vec3 d=vec3(dot(uModel[0].xyz,uModel[0].xyz),dot(uModel[1].xyz,uModel[1].xyz),dot(uModel[2].xyz,uModel[2].xyz));n=mat3(uModel)*(aN/max(d,vec3(.000001)));c=aC;uv=aUV;}";
+    const char* fs=lit?"precision mediump float;varying mediump vec3 n,c;varying mediump vec2 uv;uniform sampler2D uTexture;uniform float uTextured;void main(){vec3 color=mix(c,texture2D(uTexture,uv).rgb,uTextured);float light=max(0.0,dot(normalize(n),vec3(-.4383,.7792,.4870)));gl_FragColor=vec4(color*(.43+.57*light),1.0);}"
+                      :"precision mediump float;varying mediump vec2 uv;uniform sampler2D uTexture;void main(){gl_FragColor=texture2D(uTexture,uv);}";
+    GLuint p=link(vs,fs,{"aP","aN","aC","aUV"},"Probe shader link failed");
+    Shading s;s.program=p;auto at=[p](const char*name){return glGetUniformLocation(p,name);};
+    s.vp=at("uVP");s.model=at("uModel");s.textured=at("uTextured");s.texture=at("uTexture");return s;
+}
+PartialProbe probePartial(SlotTabletop*s,std::vector<size_t> order,const std::vector<float>&closest,const int rect[4]){
+    PartialProbe p;p.active=true;p.draws=order.size();p.area=double(rect[2]-rect[0])*(rect[3]-rect[1])/(double(s->width)*s->height);
+    {std::ifstream clock("/sys/class/devfreq/gpu/cur_freq");unsigned long long hz=0;if(clock>>hz)p.mhz=unsigned(hz/1000000);}
+    auto pass=[&](size_t i){const auto&c=s->calls[i];return c.fade<1?2:c.cutout?1:0;};
+    auto moved=[&](size_t i){const DrawCall&a=s->calls[i],&b=s->cached[i];if(a.fade!=b.fade)return true;for(int k=0;k<16;k++)if(a.model.v[k]!=b.model.v[k])return true;return false;};
+    std::stable_sort(order.begin(),order.end(),[&](size_t a,size_t b){int pa=pass(a),pb=pass(b);return pa!=pb?pa<pb:s->sort&&closest[a]<closest[b];});
+    for(size_t k:order)p.moved+=moved(k);
+    // Modes: 0 clear only, 1 moved draws, 2 all but faded, 3 moved with back faces culled,
+    // 4 moved with the lean lit program, 5 moved with the bare texture program.
+    if(!s->probeShading[0].program){s->probeShading[0]=probeProgram(true);s->probeShading[1]=probeProgram(false);}
+    const Shading&lean=s->probeShading[0],&bare=s->probeShading[1];
+    const Shading saved[4]={s->shading[0],s->shading[1],s->plain[0],s->plain[1]};
+    double t=finishedMs();
+    for(int mode=0;mode<6;mode++){
+        glBindFramebuffer(GL_FRAMEBUFFER,s->sceneFbo);glViewport(0,0,s->width,s->height);glEnable(GL_SCISSOR_TEST);glScissor(rect[0],rect[1],rect[2]-rect[0],rect[3]-rect[1]);
+        glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glDepthMask(GL_TRUE);glClearColor(.025f,.030f,.040f,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+        if(mode==3)glEnable(GL_CULL_FACE);
+        if(mode>=4){const Shading&q=mode==4?lean:bare;s->shading[0]=s->shading[1]=q;s->plain[0]=s->plain[1]=Shading();glUseProgram(q.program);glUniformMatrix4fv(q.vp,1,GL_FALSE,s->view.v);glUniform1i(q.texture,0);}
+        int active=-1,offset=0;
+        if(mode)for(size_t k:order)if(pass(k)<2&&(mode==2||moved(k)))issue(s,s->calls[k],active,offset,s->calls[k].screen);
+        if(offset)glDisable(GL_POLYGON_OFFSET_FILL);
+        glDisable(GL_CULL_FACE);s->shading[0]=saved[0];s->shading[1]=saved[1];s->plain[0]=saved[2];s->plain[1]=saved[3];
+        const double u=finishedMs();p.ms[mode]=u-t;t=u;
+    }
+    p.at=t;return p;
 }
 // Order: opaque draws nearest first (hidden pixels then fail the depth test before shading),
 // cut-out labels, then faded carts. A faded cart first lays down the depth of its nearest
@@ -645,6 +950,7 @@ void submit(SlotTabletop*s){
         s->nearPlane=hugNear(range);s->view=product(perspective(s->projectionFov,(float)s->width/s->height,s->nearPlane,farPlane),s->eyeView);
     }
     for(const auto&p:s->shading){glUseProgram(p.program);glUniformMatrix4fv(p.vp,1,GL_FALSE,s->view.v);glUniform1i(p.texture,0);glUniform1f(p.cel,s->cel);glUniform3f(p.paint,s->paintColor.x,s->paintColor.y,s->paintColor.z);}
+    for(const auto&p:s->plain)if(p.program){glUseProgram(p.program);glUniformMatrix4fv(p.vp,1,GL_FALSE,s->view.v);glUniform1i(p.texture,0);}
     std::vector<size_t> order;for(size_t i=0;i<n;i++)if(visible[i])order.push_back(i);s->drawn=(int)order.size();s->culled=(int)(n-order.size());
     int offset=0,active=-1;
     int rect[4];
@@ -656,11 +962,18 @@ void submit(SlotTabletop*s){
             order.erase(std::remove_if(order.begin(),order.end(),[&](size_t k){float r[4];return screenRect(s,s->view,s->calls[k],r)&&(r[2]<rect[0]||r[0]>rect[2]||r[3]<rect[1]||r[1]>rect[3]);}),order.end());
             glEnable(GL_SCISSOR_TEST);glScissor(rect[0],rect[1],rect[2]-rect[0],rect[3]-rect[1]);s->partials++;
         }
+        // A partial render keeps every hole outside its rectangle; only a full render clears them.
+        bool holes=false;for(size_t k:order)holes=holes||s->calls[k].screen;s->sceneHoles=holes||(partial&&s->sceneHoles);
+        PartialProbe probe;if(partial&&partialProbe())probe=probePartial(s,order,closest,rect);
         // Screens draw as holes (transparent black); composite() fills them every frame.
-        glBindFramebuffer(GL_FRAMEBUFFER,s->sceneFbo);s->gpuKind[s->gpuSlot]=partial?1:0;gpuBegin(s,0);
+        glBindFramebuffer(GL_FRAMEBUFFER,s->sceneFbo);const bool timed=gpuBegin(s,0);if(timed)s->gpuKind[s->gpuSlot]=partial?1:0;
         glViewport(0,0,s->width,s->height);glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glDepthMask(GL_TRUE);glClearColor(.025f,.030f,.040f,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
         auto pass=[&](size_t i){const auto&c=s->calls[i];return c.fade<1?2:c.cutout?1:0;};
         std::stable_sort(order.begin(),order.end(),[&](size_t a,size_t b){int pa=pass(a),pb=pass(b);return pa!=pb?pa<pb:s->sort&&closest[a]<closest[b];});
+        if(partial&&s->frameLog){
+            for(size_t k:order){const int times=pass(k)==2?2:1;s->logPartialDraws+=times;s->logPartialTriangles+=times*(s->calls[k].mesh->count/3);}
+            s->logPartialArea+=double(rect[2]-rect[0])*(rect[3]-rect[1])/(double(s->width)*s->height);
+        }
         size_t i=0;
         for(;i<order.size()&&pass(order[i])<2;i++)issue(s,s->calls[order[i]],active,offset,s->calls[order[i]].screen);
         if(i<order.size()){
@@ -669,10 +982,19 @@ void submit(SlotTabletop*s){
             for(size_t k=i;k<order.size();k++){glBlendColor(0,0,0,s->calls[order[k]].fade);issue(s,s->calls[order[k]],active,offset);}
             glDisable(GL_BLEND);glDepthMask(GL_TRUE);glDepthFunc(GL_LEQUAL);
         }
-        gpuEnd();if(partial)glDisable(GL_SCISSOR_TEST);
+        if(timed)gpuEnd();if(partial)glDisable(GL_SCISSOR_TEST);
+        if(probe.active&&probeLog()){const double real=finishedMs()-probe.at;std::fprintf(probeLog(),"%.3f\t%u\t%.4f\t%u\t%u\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\n",probe.at,probe.mhz,probe.area,probe.draws,probe.moved,probe.ms[0],probe.ms[1],probe.ms[2],probe.ms[3],probe.ms[4],probe.ms[5],real);std::fflush(probeLog());}
         s->cached=s->calls;s->cachedView=s->view;s->cacheValid=true;s->rendered++;
     }
-    gpuBegin(s,1);composite(s,visible,active,offset);gpuEnd();s->gpuSlot^=1;
+    // No screen to blend in and no hole left in the cache: the composite would be an exact copy
+    // with alpha already opaque, so the frontend samples the scene buffer itself. It is linear
+    // there (the frontend may scale it), nearest again for composite's texel-centre copy.
+    bool screens=false;for(size_t i=0;i<n&&!screens;i++)screens=s->calls[i].screen&&visible[i];
+    const bool direct=directOutput()&&!screens&&!s->sceneHoles;
+    if(direct!=s->sceneLinear){const GLint filter=direct?GL_LINEAR:GL_NEAREST;glBindTexture(GL_TEXTURE_2D,s->sceneTexture);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,filter);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,filter);s->sceneLinear=direct;}
+    if(direct)s->output=s->sceneTexture;
+    else{const bool timedComposite=gpuBegin(s,1);composite(s,visible,active,offset);if(timedComposite)gpuEnd();s->output=s->target;}
+    s->directs+=direct;s->gpuSlot^=1;
     if(offset)glDisable(GL_POLYGON_OFFSET_FILL);s->calls.clear();
 }
 // Part of the glass UV square left visible by the bezel, with a small margin.
@@ -752,8 +1074,10 @@ std::string consoleMesh(const std::string&root,const std::string&name,const std:
     return root+"/consoles/"+name+"/model.mesh";
 }
 Console loadConsole(SlotTabletop*s,const std::string&name){
-    Console c;c.name=name;const std::string path=consoleMesh(s->root,name,s->gbaChoice);
-    Mesh body=mesh(s,path);c.model.low=body.low;c.model.high=body.high;
+    const std::string path=consoleMesh(s->root,name,s->gbaChoice),key=assetKey(s,path,name);
+    if(shareAssets())if(auto held=s->pool->consoles.find(key)){s->triangles+=held->triangles;return Console(std::move(held));}
+    Console c;c.name=name;
+    Mesh body=mesh(s,path);c.triangles=body.count/3;c.model.low=body.low;c.model.high=body.high;
     splitControls(s,c,body,path);c.model.parts.push_back(body);
     for(const auto&spec:slotScreens)if(name==spec.name)for(int display=0;display<spec.count;display++){
         float points[12];std::copy(spec.points[display],spec.points[display]+12,points);
@@ -779,7 +1103,10 @@ Console loadConsole(SlotTabletop*s,const std::string&name){
     HandheldRegistration handheld;if(handheldRegistration(name,handheld))c.table=handheld.table;
     c.rest=1e9f;c.top=-1e9f;const float u=consoleUnits(name);
     for(int k=0;k<8;k++){Vec p=transform(c.table,{k&1?body.high.x:body.low.x,k&2?body.high.y:body.low.y,k&4?body.high.z:body.low.z});c.rest=std::min(c.rest,p.y/u);c.top=std::max(c.top,p.y/u);}
-    return c;
+    auto value=static_cast<ConsoleAsset&>(c);
+    if(shareAssets())glFinish(); // immutable buffers must be visible before publication
+    if(!shareAssets())++s->pool->consoles.builds;
+    return Console(shareAssets()?s->pool->consoles.publish(key,std::move(value)):std::make_shared<const ConsoleAsset>(std::move(value)));
 }
 // The console's placement frame on the table in mm, and its model matrix (native units).
 Mat consoleFrame(const Console&c,const Placement&at){return product(at.matrix(),c.table);}
@@ -996,7 +1323,17 @@ std::vector<char> labelOccluders(const SlotTabletop*s,int selected){
     }
     return out;
 }
-void trimLabels(SlotTabletop*s){std::set<std::string>keep;for(auto&i:s->items)keep.insert(i.face);if(s->hasResident)keep.insert(s->resident.face);for(auto t=s->labelTextures.begin();t!=s->labelTextures.end();)if(!keep.count(t->first)){s->imageLeases.erase(t->first);t=s->labelTextures.erase(t);}else ++t;}
+void trimLabels(SlotTabletop*s){std::set<std::string>keep;for(auto&i:s->items)keep.insert(i.face);if(s->hasResident)keep.insert(s->resident.face);for(auto t=s->labelTextures.begin();t!=s->labelTextures.end();)if(!keep.count(t->first)){s->imageLeases.erase(t->first);s->labelVersions.erase(t->first);t=s->labelTextures.erase(t);}else ++t;}
+// Bring a focused cartridge past the shelf lip before magnifying its label.
+// Apply the same transform at the loose/insert handoff so it returns to real
+// dimensions before it reaches the slot.
+constexpr float shelfPullForward=108.f;
+Mat shelfFocusScale(const Mat& pose,const Mesh& shell,float focus){
+    if(focus<=0)return pose;
+    const Vec centre=mul(add(shell.low,shell.high),.5f);
+    const float size=1.f+.18f*focus;
+    return product(pose,product(translate(centre),product(scale(size,size,size),translate(mul(centre,-1)))));
+}
 // Slotted's home table: the home layout saved for this TV (or with another TV), else a default
 // arrangement. Every placed console loads; frames show those whose room has games.
 void loadHome(SlotTabletop*s){
@@ -1069,7 +1406,7 @@ void loadScene(SlotTabletop*s){
         // before the console and media load.
         std::string tableAsset="table";
         if(useLayout){SceneProfile early;if(readSceneProfile(layoutPath,early))tableAsset=early.tableAsset;}
-        prefetchPrepared(s,tableAsset);prefetchPrepared(s,s->tv);
+        prefetchPrepared(s,s->tv);prefetchPrepared(s,tableAsset);
         s->television=prepared(s,s->tv);openStep(step,"scene-tv");
         s->consoles[0]=loadConsole(s,s->system);openStep(step,"scene-console");media(s,s->system);openStep(step,"scene-media");
         const std::string regional=regionalConsole(s->system);
@@ -1105,6 +1442,7 @@ void loadScene(SlotTabletop*s){
 }
 #include "SlotRoomWorld.inc"
 #include "SlotTabletopStream.inc"
+#include "SlotDockCameras.inc"
 
 namespace {
 // Slotted's home table: table, TV with its live picture, status, and every console whose room has
@@ -1121,7 +1459,9 @@ void homeFrame(SlotTabletop*s,const SlotTabletopFrame&f,bool painted){
         auto&h=s->homeItems[i];const int entry=homeEntry(s,i);
         const float goal=entry>=0&&entry==f.selected&&view==0?1.f:0.f,was=h.hover;
         if(s->reducedMotion){h.hover=goal;h.hoverVelocity=0;}else hoverSpring(h.hover,h.hoverVelocity,goal,f.delta);if(was!=goal&&h.hover==goal)s->cacheValid=false;
-        const float quiet=f.seconds-s->selectedSince,idle=!s->reducedMotion&&goal>0?ease(quiet-2.5f)*h.hover:0,wave=std::sin(6.2831853f*quiet/3.6f);
+        const float quiet=f.seconds-s->selectedSince;
+        const float idle=!f.dockCameras&&!s->reducedMotion&&goal>0?ease(quiet-2.5f)*h.hover:0;
+        const float wave=std::sin(6.2831853f*quiet/3.6f);
         h.lift=std::max(0.f,h.hover*(s->reducedMotion?4:14)+idle*3*wave);Placement at=h.at;at.position.y+=h.lift;h.pose=consoleModel(h.console,at);
     }
     const auto cam=panCamera(s,view,f.selected,f.delta);s->focusView=view;
@@ -1155,6 +1495,7 @@ void homeFrame(SlotTabletop*s,const SlotTabletopFrame&f,bool painted){
     draw(s,s->status,s->statusPose);
 }
 }
+void slot_tabletop_startup_mark(const char*stage){decodeMilestone("startup",stage);}
 SlotTabletop* slot_tabletop_open(SDL_Window*w,const char*models,const char*prep,const char*model,const char*tv,bool cel,const char*paint,int logicalWidth,int logicalHeight,bool bootstrapHome){
     if(logicalWidth<320||logicalHeight<240||logicalWidth>1920||logicalHeight>1200)return nullptr;
     openStepsActive=true;openStep(model,nullptr);
@@ -1165,8 +1506,12 @@ SlotTabletop* slot_tabletop_open(SDL_Window*w,const char*models,const char*prep,
     s->cull=!getenv("SLOT_SCENE_NO_CULL");s->sort=!getenv("SLOT_SCENE_NO_SORT"); // A/B evidence only
     try{
         OpenDecodes parallel; // texture decodes started by this synchronous load
+        // Textures uploaded during the frontend's return: wait for them and share their pool.
+        // Kept until this open has taken its leases; unused ones are released afterwards.
+        std::unique_ptr<ReturnUpload> uploaded=std::move(returnUpload);
+        if(uploaded){uploaded->finish();s->pool=uploaded->pool;decodeMilestone("return-upload-adopted",std::to_string(uploaded->held.size()).c_str());}
         SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT,1);s->context=SDL_GL_CreateContext(w);SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT,0);if(!s->context)throw std::runtime_error(SDL_GetError());SDL_GL_MakeCurrent(w,s->context);openStep(model,"context");
-        s->shading[0]=program(false);s->shading[1]=program(true);openStep(model,"programs");
+        s->shading[0]=program(false);s->shading[1]=program(true);if(plainShaders()){s->plain[0]=plainProgram(false);s->plain[1]=plainProgram(true);}openStep(model,"programs");
         // Render at the logical size with 4x on-tile multisampling and mipmapped labels (also
         // non-power-of-two ones), the user's choice (19 Oct) over 2x supersampling: the same
         // look on the device and 15-60% faster per frame. 4x anisotropic filtering is requested
@@ -1197,14 +1542,14 @@ SlotTabletop* slot_tabletop_open(SDL_Window*w,const char*models,const char*prep,
         GLint depthBits=0;glGetRenderbufferParameteriv(GL_RENDERBUFFER,GL_RENDERBUFFER_DEPTH_SIZE,&depthBits);std::fprintf(stderr,"Tabletop: depth buffer %d bits\n",int(depthBits));
         openStep(model,"targets");loadScene(s);openStep(model,"load-scene");openStepsActive=false;
         SDL_GL_MakeCurrent(w,s->owner);return s;
-    }catch(const std::exception&e){openStepsActive=false;s->error=e.what();std::fprintf(stderr,"Tabletop: %s\n",e.what());slot_tabletop_close(s);return nullptr;}
+    }catch(const std::exception&e){openStepsActive=false;returnDecodes.reset();returnLabels.reset();s->error=e.what();std::fprintf(stderr,"Tabletop: %s\n",e.what());slot_tabletop_close(s);return nullptr;}
 }
 bool slot_tabletop_items(SlotTabletop*s,const SlotTabletopItem*items,int count){
     if(!s||count<0||count>sceneMaxCartridges||(s->authored&&!s->home&&count>s->layout.cartridgeCount))return false;SDL_GL_MakeCurrent(s->window,s->context);
-    struct Labels {Decodes*previous=openDecodes;Labels(){if(!returnLabels.empty())openDecodes=&returnLabels;}~Labels(){openDecodes=previous;drain(returnLabels);}} labels; // first sync after a game
+    struct Labels {DecodeBatch*previous=openDecodes;Labels(){if(returnLabels)openDecodes=returnLabels.get();}~Labels(){openDecodes=previous;if(returnLabels)returnLabels->log("labels-end");returnLabels.reset();}} labels; // first sync after a game
     try{
         std::vector<Item> next;for(int i=0;i<count;i++){
-            Item n;n.id=items[i].id?items[i].id:"";n.model=items[i].model?items[i].model:s->system;n.face=items[i].face?items[i].face:"";
+            Item n;n.id=items[i].id?items[i].id:"";n.model=items[i].model?items[i].model:s->system;n.face=items[i].face?items[i].face:"";n.faceVersion=labelFileRevision(n.face);
             for(auto&old:s->items)if(old.id==n.id){n.hover=old.hover;n.fade=old.fade;}
             if(!s->home)media(s,n.model);if(!n.face.empty()){n.texture=image(s,n.face,true);n.textureLease=s->imageLeases.at(n.face);}next.push_back(n);
         }s->items=std::move(next);trimLabels(s);s->cacheValid=false;SDL_GL_MakeCurrent(s->window,s->owner);return true;
@@ -1215,8 +1560,8 @@ bool slot_tabletop_resident(SlotTabletop*s,const SlotTabletopItem*item,int homeI
     SDL_GL_MakeCurrent(s->window,s->context);
     try{
         if(!item){s->hasResident=false;s->resident=Item();}
-        else if(!s->hasResident||s->resident.id!=(item->id?item->id:"")){
-            Item n;n.id=item->id?item->id:"";n.model=item->model?item->model:s->system;n.face=item->face?item->face:"";
+        else if(!s->hasResident||s->resident.id!=(item->id?item->id:"")||s->resident.face!=(item->face?item->face:"")||s->resident.model!=(item->model?item->model:s->system)||s->resident.faceVersion!=labelFileRevision(item->face?item->face:"")){
+            Item n;n.id=item->id?item->id:"";n.model=item->model?item->model:s->system;n.face=item->face?item->face:"";n.faceVersion=labelFileRevision(n.face);
             media(s,n.model);n.texture=image(s,n.face,true);if(!n.face.empty())n.textureLease=s->imageLeases.at(n.face);s->resident=n;s->residentHome=s->layout.nodes[4+homeIndex];
             s->hasResident=true;s->cacheValid=false;
         }
@@ -1359,7 +1704,16 @@ unsigned slot_tabletop_frame(SlotTabletop*s,const SlotTabletopFrame&input){
         auto&item=s->resident;auto&m=s->media.at(item.model);float height=(m.shell.high.y-m.shell.low.y)/m.units;
         float t=f.phase==1?f.progress:f.phase==2?1-f.progress:1;
         float clearance=consoleAt.position.y+console.top+(opticalConsole?optical.thickness:height)+24;
-        Placement home=s->residentHome;home.position.y+=restOffset(s,m);float tilt=0;for(auto&loose:s->items)if(loose.id==item.id){home.position.y+=loose.lift;tilt=loose.tilt;}
+        Placement home=s->residentHome;
+        home.position.y+=restOffset(s,m);
+        float tilt=0,shelfFocus=0;
+        for(auto& loose:s->items)if(loose.id==item.id){
+            home.position.y+=loose.lift;
+            if(f.shelfFocus&&!s->reducedMotion)shelfFocus=ease(loose.hover);
+            home.position.z+=shelfPullForward*shelfFocus;
+            tilt=loose.tilt;
+            break;
+        }
         if(frontLoader){
             lidOpening=frontLidOpening(t);Vec size=mul(sub(m.shell.high,m.shell.low),1/m.units);
             item.pose=product(frontLoaderPath(home,consoleAt,front,mul(add(m.shell.low,m.shell.high),.5f/m.units),size.y,size.z,t),scale(1/m.units,1/m.units,1/m.units));
@@ -1374,6 +1728,7 @@ unsigned slot_tabletop_frame(SlotTabletop*s,const SlotTabletopFrame&input){
         }else item.pose=product(cartridgePath(home,consoleAt,cartridgeSeat(slot,height),clearance,t),scale(1/m.units,1/m.units,1/m.units));
         // Carry the selection tilt off (and back onto) the table so the hand-off never pops.
         item.pose=tiltToward(item.pose,m.shell.low,m.shell.high,s->layout.eye,tilt*hoverTiltFactor(home.matrix())*(1-ease(t/.25f)));
+        item.pose=shelfFocusScale(item.pose,m.shell,shelfFocus*(1-ease(t/.25f)));
         Vec lo=m.shell.low,hi=m.shell.high;
         for(int k=0;k<8;k++)mediaBottom=std::min(mediaBottom,intoFrame(s->consolePose,transform(item.pose,{k&1?hi.x:lo.x,k&2?hi.y:lo.y,k&4?hi.z:lo.z})).y);
         mediaHalf=(hi.z-lo.z)/2/m.units*consoleUnits(console.name);
@@ -1420,10 +1775,19 @@ unsigned slot_tabletop_frame(SlotTabletop*s,const SlotTabletopFrame&input){
         if(std::abs(clear-item.fade)<.02f)item.fade=clear; // settles exactly (opaque again at 1)
         // Selected: ~3 mm rise and a 12 degree tilt toward the viewer; after a quiet
         // moment, a much smaller breathing motion (TABLETOP_SCENE_PLAN section 5).
-        float quiet=f.seconds-s->selectedSince,idle=!s->reducedMotion&&(int)i==f.selected?ease(quiet-2.5f)*item.hover:0,wave=std::sin(6.2831853f*quiet/3.6f);
-        item.lift=std::max(0.f,item.hover*(s->reducedMotion?.6f:3)+idle*.8f*wave);item.tilt=radians(s->reducedMotion?2:12)*ease(item.hover)+radians(1.5f)*idle*wave;
+        const float quiet=f.seconds-s->selectedSince;
+        const float idle=!f.shelfFocus&&!s->reducedMotion&&(int)i==f.selected?ease(quiet-2.5f)*item.hover:0;
+        const float wave=std::sin(6.2831853f*quiet/3.6f);
+        const float lift=f.shelfFocus?14.f:3.f;
+        item.lift=std::max(0.f,item.hover*(s->reducedMotion?.6f:lift)+idle*.8f*wave);
+        item.tilt=radians(s->reducedMotion?2:12)*ease(item.hover)+radians(1.5f)*idle*wave;
         if(s->hasResident&&item.id==s->resident.id){item.pose=s->resident.pose;continue;}
-        Placement placement=s->layout.nodes[i+4];placement.position.y+=item.lift+restOffset(s,m);Mat model=cartridgeHoverTilt(placement.matrix(1/m.units),m.shell.low,m.shell.high,s->layout.eye,item.tilt);
+        Placement placement=s->layout.nodes[i+4];
+        placement.position.y+=item.lift+restOffset(s,m);
+        const float shelfFocus=f.shelfFocus&&!s->reducedMotion?ease(item.hover):0.f;
+        placement.position.z+=shelfPullForward*shelfFocus;
+        Mat model=cartridgeHoverTilt(placement.matrix(1/m.units),m.shell.low,m.shell.high,s->layout.eye,item.tilt);
+        model=shelfFocusScale(model,m.shell,shelfFocus);
         if((int)i==f.selected&&f.inspection>0)model=inspectModel(s,m,model,f);
         if((int)i==f.loaded){
             float height=(m.shell.high.y-m.shell.low.y)/m.units;
@@ -1435,18 +1799,22 @@ unsigned slot_tabletop_frame(SlotTabletop*s,const SlotTabletopFrame&input){
         item.pose=model;s->drawFlightGroup=i;s->drawFade=item.fade;draw(s,m.shell,model);drawLabel(s,m,model,item.texture);s->drawFade=1;
     }
     }
-    streamDraws(s);submit(s);const Uint64 submitted=SDL_GetPerformanceCounter();GLenum error=glGetError();
+    streamDraws(s);
+    if(f.dockCameras)dockSubmit(s,f);else submit(s);
+    const Uint64 submitted=SDL_GetPerformanceCounter();GLenum error=glGetError();
     if(s->stream){std::lock_guard<std::mutex> lock(s->stream->mutex);if(!s->stream->motion&&s->reused>reusedBefore)s->stream->ticket=true;s->stream->wake.notify_all();}if(error)s->error="GLES scene error "+std::to_string(error);
+    if(!s->firstFrameReported){s->firstFrameReported=true;decodeMilestone("first-scene-frame",s->system.c_str());}
     if(s->frameLog){
         // SLOT_SCENE_FRAMELOG: every ~2 s, the frontend's frame rate (from its frame deltas), this
         // renderer's time per frame (CPU + GPU, glFinish) and how many frames re-rendered the scene.
-        s->logFrontend+=std::max(0.f,f.delta);s->logScene+=1000.0*(SDL_GetPerformanceCounter()-started)/SDL_GetPerformanceFrequency();s->logPage+=f.pageMs;s->logBind+=f.videoBindMs;for(int k=0;k<5;k++)s->logSteps[k]+=f.pageSteps[k];s->logFrames++;s->logRendered+=s->rendered>renderedBefore;s->logPartials+=s->partials>partialsBefore;
-        if(s->logFrontend>=2){std::fprintf(s->frameLog,"t=%.1f frontend_fps=%.1f frontend_ms=%.2f scene_ms=%.2f page_ms=%.2f video_fetch_ms=%.2f rendered=%d/%d partial=%d view=%d\n",s->logStart+=s->logFrontend,s->logFrames/s->logFrontend,1000*s->logFrontend/s->logFrames,s->logScene/s->logFrames,s->logPage/s->logFrames,s->logBind/s->logFrames,s->logRendered,s->logFrames,s->logPartials,s->focusView);if(gpuTimer().ready){auto avg=[&](int k){return s->logGpuCount[k]?s->logGpu[k]/s->logGpuCount[k]:0.0;};std::fprintf(s->frameLog,"   gpu: full scene %.2f ms x%d, partial scene %.2f ms x%d, composite %.2f ms x%d\n",avg(0),s->logGpuCount[0],avg(1),s->logGpuCount[1],avg(2),s->logGpuCount[2]);for(int k=0;k<3;k++){s->logGpu[k]=0;s->logGpuCount[k]=0;}}std::fprintf(s->frameLog,"   page redraws: both %.0f tv %.0f lcd %.0f, video only: tv %.0f lcd %.0f\n",s->logSteps[0],s->logSteps[1],s->logSteps[2],s->logSteps[3],s->logSteps[4]);for(auto&v:s->logSteps)v=0;std::fflush(s->frameLog);s->logFrontend=s->logScene=s->logPage=s->logBind=0;s->logFrames=s->logRendered=s->logPartials=0;}
+        s->logFrontend+=std::max(0.f,f.delta);s->logScene+=1000.0*(SDL_GetPerformanceCounter()-started)/SDL_GetPerformanceFrequency();s->logPage+=f.pageMs;s->logBind+=f.videoBindMs;for(int k=0;k<5;k++)s->logSteps[k]+=f.pageSteps[k];s->logFrames++;s->logRendered+=s->rendered>renderedBefore;s->logPartials+=s->partials>partialsBefore;s->logDirects+=s->output==s->sceneTexture;
+        if(s->logFrontend>=2&&gpuTimer().ready){std::fprintf(s->frameLog,"   gpu-validity: accepted=%u unavailable=%u disjoint=%u rejected=%u counter_bits=%u\n",s->gpuAccepted,s->gpuUnavailable,s->gpuDisjoint,s->gpuRejected,gpuTimer().counterBits);s->gpuAccepted=s->gpuUnavailable=s->gpuDisjoint=s->gpuRejected=0;}
+        if(s->logFrontend>=2){std::fprintf(s->frameLog,"t=%.1f frontend_fps=%.1f frontend_ms=%.2f scene_ms=%.2f page_ms=%.2f video_fetch_ms=%.2f rendered=%d/%d partial=%d view=%d\n",s->logStart+=s->logFrontend,s->logFrames/s->logFrontend,1000*s->logFrontend/s->logFrames,s->logScene/s->logFrames,s->logPage/s->logFrames,s->logBind/s->logFrames,s->logRendered,s->logFrames,s->logPartials,s->focusView);if(gpuTimer().ready){auto avg=[&](int k){return s->logGpuCount[k]?s->logGpu[k]/s->logGpuCount[k]:0.0;};std::fprintf(s->frameLog,"   gpu: full scene %.2f ms x%d, partial scene %.2f ms x%d, composite %.2f ms x%d\n",avg(0),s->logGpuCount[0],avg(1),s->logGpuCount[1],avg(2),s->logGpuCount[2]);for(int k=0;k<3;k++){s->logGpu[k]=0;s->logGpuCount[k]=0;}}std::fprintf(s->frameLog,"   page redraws: both %.0f tv %.0f lcd %.0f, video only: tv %.0f lcd %.0f\n",s->logSteps[0],s->logSteps[1],s->logSteps[2],s->logSteps[3],s->logSteps[4]);for(auto&v:s->logSteps)v=0;if(s->logPartials)std::fprintf(s->frameLog,"   partial redraws: draws %.1f triangles %.0f area %.3f\n",s->logPartialDraws/s->logPartials,s->logPartialTriangles/s->logPartials,s->logPartialArea/s->logPartials);s->logPartialDraws=s->logPartialTriangles=s->logPartialArea=0;std::fprintf(s->frameLog,"   output: direct %d/%d\n",s->logDirects,s->logFrames);s->logDirects=0;std::fflush(s->frameLog);s->logFrontend=s->logScene=s->logPage=s->logBind=0;s->logFrames=s->logRendered=s->logPartials=0;}
     }
     const Uint64 handing=SDL_GetPerformanceCounter();handOff(s,s->owner);
     {const double tick=1000.0/SDL_GetPerformanceFrequency();const Uint64 finished=SDL_GetPerformanceCounter();
      s->frameTiming[0]=float((waited-started)*tick);s->frameTiming[1]=float(((started-waitStarted)+(submitted-waited)+(handing-submitted))*tick);s->frameTiming[2]=float((finished-handing)*tick);}
-    return error?0:s->target;
+    return error?0:s->output?s->output:s->target;
 }
 bool slot_tabletop_display(SlotTabletop*s,float xy[8]){if(!s)return false;for(int i=0;i<4;i++){Vec p=transform(s->view,s->display[i]);xy[2*i]=(p.x+1)*s->logicalWidth/2;xy[2*i+1]=(1-p.y)*s->logicalHeight/2;}return true;}
 bool slot_tabletop_bounds(SlotTabletop*s,int item,float xy[4]){
@@ -1493,20 +1861,63 @@ int slot_tabletop_flaps(SlotTabletop*s,float degrees[4]){if(!s)return 0;for(int 
 bool slot_tabletop_orbit_limits(SlotTabletop*s,float limits[2]){if(!s||!s->authored||!s->orbitReady)return false;limits[0]=s->orbitLimit[0];limits[1]=s->orbitLimit[1];return true;}
 float slot_tabletop_near(SlotTabletop*s){return s?s->nearPlane:0;}
 bool slot_tabletop_cache(SlotTabletop*s,long counts[2]){if(!s)return false;counts[0]=s->rendered;counts[1]=s->reused;return true;}
+bool slot_tabletop_asset_stats(SlotTabletop*s,unsigned long long counts[4]){if(!s)return false;counts[0]=s->pool->consoles.builds;counts[1]=s->pool->consoles.hits;counts[2]=s->pool->media.builds;counts[3]=s->pool->media.hits;return true;}
 bool slot_tabletop_frame_timing(SlotTabletop*s,float ms[3]){if(!s)return false;for(int i=0;i<3;i++)ms[i]=s->frameTiming[i];return true;}
 void slot_tabletop_remember_assets(SlotTabletop*s){
     if(!s)return;
-    returnAssets={s->prepared,s->layout.tableAsset.empty()?std::string("table"):s->layout.tableAsset,s->tv,{}};
+    returnAssets={s->prepared,s->layout.tableAsset.empty()?std::string("table"):s->layout.tableAsset,s->tv,{}, {}};
     for(const auto&item:s->items)if(!item.face.empty())returnAssets.labels.push_back(item.face);
     if(s->hasResident&&!s->resident.face.empty())returnAssets.labels.push_back(s->resident.face);
+    // Only paths survive game handoff. Follow actual immutable mesh leases so
+    // regional/local models and shared assets retain their current source art.
+    // Home reopens as a TV/table bootstrap; its console gallery streams later.
+    if(!s->home){
+        std::set<std::string> seen;
+        auto image=[&](const Mesh&m){if(m.textureLease&&!m.textureLease->source.empty()&&seen.insert(m.textureLease->source).second)returnAssets.models.push_back(m.textureLease->source);};
+        for(int i=0;i<s->consoleCount;i++){
+            const auto&c=s->consoles[i];for(const auto&m:c.model.parts)image(m);
+            image(c.power);image(c.led);image(c.lid);for(const auto&m:c.lcds)image(m);for(const auto&f:c.flaps)image(f.mesh);
+        }
+        std::set<std::string> models={s->system};for(const auto&item:s->items)models.insert(item.model);if(s->hasResident)models.insert(s->resident.model);
+        for(const auto&model:models){auto i=s->media.find(model);if(i!=s->media.end()){image(i->second.shell);image(i->second.label);}}
+    }
+}
+void slot_tabletop_return_renderer_ready(){
+    if(!returnDecodes||!returnDecodes->queue||returnUpload||!returnUploads())return;
+    std::unique_ptr<ReturnUpload> u(new ReturnUpload);u->decodes=returnDecodes;
+    // The open's raster settings decide the texture key and parameters (slot_tabletop_open).
+    const char*extensions=(const char*)glGetString(GL_EXTENSIONS);auto has=[&](const char*name){return extensions&&std::strstr(extensions,name);};
+    const char*msaa=getenv("SLOT_SCENE_MSAA")?getenv("SLOT_SCENE_MSAA"):"4ma";
+    if(std::atoi(msaa)>1&&has("GL_EXT_multisampled_render_to_texture")&&SDL_GL_GetProcAddress("glFramebufferTexture2DMultisampleEXT")&&SDL_GL_GetProcAddress("glRenderbufferStorageMultisampleEXT")){
+        GLint most=0;glGetIntegerv(0x8D57,&most); // GL_MAX_SAMPLES_EXT
+        if(most>1){u->npotMips=std::strchr(msaa,'m')&&has("GL_OES_texture_npot");if(std::strchr(msaa,'a')&&has("GL_EXT_texture_filter_anisotropic")){GLfloat limit=1;glGetFloatv(0x84FF,&limit);u->anisotropy=std::min(4.f,limit);}}
+    }
+    for(const auto&key:{returnAssets.tv,returnAssets.table})for(const auto&path:preparedTextures(returnAssets.prepared+"/"+key))u->paths.push_back(path);
+    if(returnModels())for(const auto&path:returnAssets.models)u->paths.push_back(path);
+    if(u->paths.empty()||!u->context.create()){decodeMilestone("return-upload-failed","setup");return;}
+    decodeMilestone("return-upload-start",std::to_string(u->paths.size()).c_str());
+    ReturnUpload*raw=u.get();u->worker=std::thread([raw]{raw->run();});returnUpload=std::move(u);
 }
 void slot_tabletop_predecode_remembered(){
-    drain(returnDecodes);drain(returnLabels);if(returnAssets.prepared.empty())return;
-    for(const auto&key:{returnAssets.table,returnAssets.tv})
+    returnUpload.reset(); // an unopened earlier return: its worker stops with its queue
+    returnDecodes.reset();returnLabels.reset();if(returnAssets.prepared.empty())return;
+    decodeMilestone("return-begin",returnAssets.tv.c_str());
+    returnDecodes=std::make_shared<DecodeBatch>("game-return");returnLabels=returnDecodes;
+    const auto first=preparedTextures(returnAssets.prepared+"/"+returnAssets.tv);
+    if(returnDecodes->queue&&!first.empty()&&!sceneReturnCanSpeculate(imageFootprint(first.front()),returnDecodes->queue->stats().limit)){
+        // The first TV image will take the existing load-alone fallback. Its
+        // queue is canceled there, so later shell/label speculation cannot help.
+        // Keep the canceled batch for opening: no pixels or files are replaced.
+        returnDecodes->clear();decodeMilestone("return-fallback",first.front().c_str());returnDecodes->log("return-queued");return;
+    }
+    for(const auto&key:{returnAssets.tv,returnAssets.table})
         for(const auto&path:preparedTextures(returnAssets.prepared+"/"+key))
-            if(!returnDecodes.count(path))returnDecodes[path]=std::async(std::launch::async,decodeImage,path);
+            returnDecodes->add(path);
+    decodeMilestone("return-models",returnModels()?"on":"off");
+    if(returnModels())for(const auto&path:returnAssets.models){returnDecodes->add(path);decodeMilestone("return-model",path.c_str());}
     for(const auto&path:returnAssets.labels)
-        if(!returnLabels.count(path))returnLabels[path]=std::async(std::launch::async,decodeImage,path);
+        returnDecodes->add(path);
+    returnDecodes->log("return-queued");
 }
 bool slot_tabletop_raster(SlotTabletop*s,int size[3]){if(!s)return false;size[0]=s->width;size[1]=s->height;size[2]=s->samples;return true;}
 bool slot_tabletop_draws(SlotTabletop*s,int counts[2]){if(!s)return false;counts[0]=s->drawn;counts[1]=s->culled;return true;}
@@ -1527,11 +1938,11 @@ void slot_tabletop_close(SlotTabletop*s){
     if(s->context){
         SDL_GL_MakeCurrent(s->window,s->context);
         s->cached.clear();s->calls.clear();s->items.clear();s->resident={};
-        for(auto&c:s->consoles)c={};s->table={};s->television={};s->media.clear();s->status={};
-        s->world.reset();s->imageLeases.clear();s->pool->rooms.clear();s->pool->retired->drain();
+        for(auto&c:s->consoles)c={};s->homeItems.clear();s->table={};s->television={};s->media.clear();s->status={};
+        s->world.reset();s->imageLeases.clear();s->pool->rooms.clear();s->pool->labels.clear();labelEvent(s,"close","");s->pool->retired->drain();
         if(s->depth)glDeleteRenderbuffers(1,&s->depth);if(s->fbo)glDeleteFramebuffers(1,&s->fbo);
         if(s->target)glDeleteTextures(1,&s->target);if(s->sceneFbo)glDeleteFramebuffers(1,&s->sceneFbo);if(s->sceneTexture)glDeleteTextures(1,&s->sceneTexture);
-        for(auto&p:s->shading)if(p.program)glDeleteProgram(p.program);if(s->copy.program)glDeleteProgram(s->copy.program);
+        for(auto&p:s->shading)if(p.program)glDeleteProgram(p.program);for(auto&p:s->plain)if(p.program)glDeleteProgram(p.program);for(auto&p:s->probeShading)if(p.program)glDeleteProgram(p.program);if(s->copy.program)glDeleteProgram(s->copy.program);
         if(s->warmFbo)glDeleteFramebuffers(1,&s->warmFbo);if(s->warmColour)glDeleteTextures(1,&s->warmColour);
         if(s->frameLog)std::fclose(s->frameLog);glFinish();
         SDL_GL_MakeCurrent(s->window,s->owner);SDL_GL_DeleteContext(s->context);

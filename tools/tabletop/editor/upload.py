@@ -27,7 +27,7 @@ from tools.tabletop.editor import room as room_profiles
 ROOT = Path(__file__).resolve().parents[3]
 HERE = Path(__file__).resolve().parent
 BUILD = ROOT / 'build/tabletop'
-RUNTIME_SUFFIXES = {'.mesh', '.texture', '.mask', '.pose', '.control', '.txt', '.json', '.png'}
+RUNTIME_SUFFIXES = {'.mesh', '.texture', '.mask', '.pose', '.control', '.txt', '.json', '.png', '.sqoi'}
 # Local models remain in the retained shared asset tree. Each transaction targets
 # the supported theme actually selected on the device, and rechecks it before stopping ES.
 THEME_NAME = LEGACY

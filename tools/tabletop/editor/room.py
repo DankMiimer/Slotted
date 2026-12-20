@@ -80,7 +80,7 @@ def validate(value):
         if surfaces:out['surfaces']={key:surface(surfaces[key]) for key in SURFACES if key in surfaces}
         return out
     if set(value)-{'version','kind','tv','viewport','camera','screen','table','objects','consoles','transitionSeconds','follow'}:raise ValueError('Invalid home fields')
-    if value['tv'] not in TVS or value['viewport'] not in ({'width':720,'height':480},{'width':720,'height':540}):raise ValueError('Invalid home TV or viewport')
+    if value['tv'] not in TVS or value['viewport'] not in ({'width':720,'height':480},{'width':720,'height':540},{'width':640,'height':960}):raise ValueError('Invalid home TV or viewport')
     table=value['table']
     if set(table)!={'model','scale'} or table['model'] not in TABLES:raise ValueError('Invalid home table')
     if set(value['objects'])!={'table','tv','status'}:raise ValueError('Invalid home objects')

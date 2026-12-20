@@ -14,7 +14,7 @@ def validate(value,systems=SYSTEMS):
     if value.get('version')!=1 or value.get('system') not in systems or value.get('tv') not in TVS:
         raise ValueError('Unsupported scene profile')
     viewport=value['viewport']
-    if (viewport.get('width'),viewport.get('height')) not in ((720,480),(720,540)):raise ValueError('Choose 3:2 or 4:3')
+    if (viewport.get('width'),viewport.get('height')) not in ((720,480),(720,540),(640,960)):raise ValueError('Choose 3:2, 4:3 or the 640x960 dual-screen portrait')
     camera=value['camera'];eye,target=vector(camera['position']),vector(camera['target']);fov=camera['fov']
     if type(fov) not in (int,float) or not math.isfinite(fov) or not 5<=fov<=110 or sum((a-b)**2 for a,b in zip(eye,target))<100:
         raise ValueError('Invalid camera FOV or target distance')

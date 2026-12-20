@@ -22,6 +22,10 @@ RoomStatus roomStatus();
 // Called once from main() during startup, so one-time costs never land on a
 // room interaction: the status subscription and, under Slotted, libVLC init.
 void roomStartup();
+bool roomMenuQuiet();
+// Physical panel dimensions, independent of the temporary TV GUI target.
+int roomSceneWidth();
+int roomSceneHeight();
 // Called from FileData::launchGame as soon as the game process exits.
 void roomGameEnded();
 bool roomRenderWindow(Window* window);

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "createdUTC": "2026-10-24T00:41:00.948862+00:00",
+  "createdUTC": "2026-12-20T22:11:33.544156+00:00",
   "edition": "MIT original code; separately licensed assets including NonCommercial/ShareAlike",
   "status": "Development source snapshot; no binary; no device installation performed",
   "files": {
@@ -25,8 +25,8 @@
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "CREDITS.md": {
-      "bytes": 20505,
-      "sha256": "6d71a5f387ebf1b280166a2878a6b2cff0e1fa12a15dec097d31998524ee378e",
+      "bytes": 20764,
+      "sha256": "8b51bfec9ad78f07bfeec66aa089e0641112fb971d9c228720fdbd87595893a8",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "LICENSE": {
@@ -649,6 +649,11 @@
       "sha256": "f780b15479bcf8e62ca9971bb88f3f5b4fc9f384c54970a34dff6d83b4edfa68",
       "licenseContext": "CC-BY-4.0"
     },
+    "docs/ADAPTIVE_IDLE_IMPLEMENTATION_PLAN_20261029.md": {
+      "bytes": 7261,
+      "sha256": "0d61517e5a998f9276519bae839865e502e547fda6961bd71a13b148837a7ecc",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
     "docs/BUILD_AND_INSTALL.md": {
       "bytes": 6923,
       "sha256": "74b8481de4c44d2a6108192e20d6f1afb7fb3809134dd614850a718a74a01a31",
@@ -669,14 +674,49 @@
       "sha256": "0c4a0569c5b25e8d379db9830417340d8073415e0571aaa43204deb9d81a35a7",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
+    "docs/DECODE_PREFLIGHT_INCREMENT_20261029.md": {
+      "bytes": 4576,
+      "sha256": "6ed5c9346b76ee6830e49a9d7e8428f7a9f11ebfeff348838c085fe3d7def7a3",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "docs/DECODE_QUEUE_INCREMENT_20261028.md": {
+      "bytes": 9041,
+      "sha256": "e6f198cc1b3dc48118dcbec07c3fcda42a3e0be0784a23c00b4ab61e6c32578b",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
     "docs/DEVELOPMENT.md": {
-      "bytes": 8051,
-      "sha256": "aa5cd320a7154297e1be015d43eda31f3a5f83aec971d30ed20a49a66d093f84",
+      "bytes": 8569,
+      "sha256": "acf7d509e855a41a53331381fe8bf8a86968325aba71114ec327fede35a5cafd",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "docs/DIRTY_TV_IMPLEMENTATION_PLAN_20261029.md": {
+      "bytes": 7917,
+      "sha256": "74cc4acdaf6edb870f06b71096dc942aaae189ecd710b5aa4450888d7de4b3e0",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "docs/FONT_RELOAD_INCREMENT_20261029.md": {
+      "bytes": 3627,
+      "sha256": "203930ec5a602e29b18fc226028b020b22f89309d629d7bd55f79c876058f7d5",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "docs/FRAME_ATTRIBUTION_INCREMENT_20261029.md": {
+      "bytes": 7474,
+      "sha256": "84a2542b3201e4d9287ab791d16dbbab64e2780aabace4b15dadf1d94458b2e6",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "docs/FRAME_PACING_BASELINE_20261029.md": {
+      "bytes": 3546,
+      "sha256": "928fc68c16482797409096a09030da39728c99ac3bf8658eb5f90c3e07eac4f1",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "docs/FRONTEND_RESEARCH.md": {
-      "bytes": 17935,
-      "sha256": "46a1a7eaa20faae544bdacb219ceb39105937f98fb16b60cb230ebbf024704e5",
+      "bytes": 20241,
+      "sha256": "cd3e7b162dedc45a6bbe1c317587068a53a35bbe1b7e621c68f3347b78297621",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "docs/GBA_DIRECT_OUTPUT_INCREMENT_20261029.md": {
+      "bytes": 8723,
+      "sha256": "661108199b52f5afebcadec8ea572e3e2ab6d5dd5ff77fb50c89861f50a95006",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "docs/HARDWARE_REFERENCE_CARDS.md": {
@@ -684,9 +724,19 @@
       "sha256": "895542c0dff31b272478ea6fe821b629a52f02ed8eca87a1e2429896dd9c08d1",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
+    "docs/HOME_PREFETCH_INCREMENT_20261030.md": {
+      "bytes": 4560,
+      "sha256": "3e1da7fa3633a4bf56a438d3c9d0ec35d31a2793aca253e1680e32d3d3809cc6",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
     "docs/HOME_SURFACE.md": {
       "bytes": 5822,
       "sha256": "5fb7de18e8c597c851d4642a020d5873f5a7ec49772b2a6d55a1fa4eef9d0310",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "docs/IDLE_MENU_INCREMENT_20261029.md": {
+      "bytes": 8813,
+      "sha256": "ba0c30217ca61f4f33370e87d8af5cbcbc3b557fd58ddd7708cc189fe3e0fce1",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "docs/IMPLEMENTATION_PROGRESS.md": {
@@ -702,6 +752,11 @@
     "docs/IMPROVEMENT_PLAN.md": {
       "bytes": 23759,
       "sha256": "d0b90c1a87f5506f27a4361f488dc209369d3cf1136a86bfc1a33d01c604d1e6",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "docs/LABEL_RESIDENCY_INCREMENT_20261028.md": {
+      "bytes": 10298,
+      "sha256": "a0eeb424826af606a4f44d8b66124db6674e29581b1eb1f4b454c2c4cb761aa1",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "docs/LEGACY_README.md": {
@@ -819,9 +874,39 @@
       "sha256": "cc08f136a6ce90ad759af29843e17c1ad5be21ce50991573c7d15d7d16322b46",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
+    "docs/PERFORMANCE_INCREMENT_20261028.md": {
+      "bytes": 7560,
+      "sha256": "e8c59019a7ac921d8d769a5e864a3b9b40e5d7655ab857b97aed0c1d353c33e9",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "docs/PSP_PARTIAL_REDRAW_RESEARCH_20261029.md": {
+      "bytes": 6369,
+      "sha256": "058cface23c0d4a579c9f6c5154a3fa6b3a86643ce2271b54f7033a8da473cb8",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
     "docs/PUBLIC_ASSET_REMEDIATION.md": {
       "bytes": 3859,
       "sha256": "f34e8776c72a7e72a9b49a0d8f7a309ea60b14563b9c147adb95609bd2325a2a",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "docs/RETURN_ASSET_INCREMENT_20261028.md": {
+      "bytes": 5337,
+      "sha256": "609af0b4afe023e4dfcc6d6fa3ec7692d4ad87a02a3088af82c2e0a26d90f5c4",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "docs/RETURN_TIMELINE_20261029.md": {
+      "bytes": 6450,
+      "sha256": "79799046ff5fb67d8479609f2342b9de08620c19f52ff9c06201ec7c8d89509d",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "docs/RGDS_PORT_20261117.md": {
+      "bytes": 11402,
+      "sha256": "171074487b5636b89e70e485bde69f4a312fc2d86afd6c176a694027e848092c",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "docs/SBC_PORTABILITY_PERFORMANCE_PLAN_20261028.md": {
+      "bytes": 32444,
+      "sha256": "c1d98b093a78db4560a4c93deeca42cd34ba8253990fa2adfbbc39b2700cb83d",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "docs/SLOTTED_PHASE0_RESULTS.md": {
@@ -844,6 +929,11 @@
       "sha256": "27305e4566f35de89efde0ad44b711c5ace8e353819fbbfc239163b823c2270e",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
+    "docs/SLOT_FORK_ASSET_AUDIT_20261028.md": {
+      "bytes": 19134,
+      "sha256": "7f095c664f9cfe19b76d146f1762a9d6a3021251a373f9bdffa0d4a0594a345c",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
     "docs/SOCKET_0_8_0_MODEL_RESEARCH.md": {
       "bytes": 9772,
       "sha256": "3228423ea84c63ee65253f69335d7422c6a161420a910225db5f6b8e467007d4",
@@ -852,6 +942,11 @@
     "docs/STANDARD_VIEW.md": {
       "bytes": 6339,
       "sha256": "c642f83ea02492346582be49baf8d6ff45acb78f5c5d9be6e17d78a9553def52",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "docs/STARTUP_TEXTURE_INCREMENT_20261028.md": {
+      "bytes": 10564,
+      "sha256": "8a0849a4553c7084a469b7a0b25cdf38920ea5cfe98ac501aa9e7f04f26bf655",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "docs/STORAGE_CLEANUP.md": {
@@ -869,9 +964,29 @@
       "sha256": "8c5c2a7bf9314b3b32d84495983e2794dc1a7ff4ac4e7b6768b1d1b1ff3a5c7c",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
+    "docs/TEXTURE_RESIDENCY_INCREMENT_20261028.md": {
+      "bytes": 8360,
+      "sha256": "6d51e8b1eb74d3c7ac55cf8d2135643fa3a8a43d899f82c6e3dc29f974690fa3",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
     "docs/TV_MODEL_RESEARCH.md": {
       "bytes": 2635,
       "sha256": "e9632b0845c9af7cd2e50882b273f3014039671f74c5e301624966fc1406a087",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "docs/TV_PREPARATION_INCREMENT_20261029.md": {
+      "bytes": 5923,
+      "sha256": "d07cb67aab487bf7af00dfc058ea135fcb39e2ab5c68e99ebdd763b706f14ec9",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "docs/WATCHER_STATUS_INCREMENT_20261028.md": {
+      "bytes": 9666,
+      "sha256": "33280c885f41837352b64cb13f4fa385a2877edbc33d4c574b9770cc3ff68e0d",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "docs/WUFFS_PNG_DECODE_INCREMENT_20261029.md": {
+      "bytes": 3415,
+      "sha256": "3ddef29b974dee5e4c1d8ce6b73c3e4c8d3d713b94deca8af735f538f7fecbe0",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "release/asset-derivatives.json": {
@@ -890,8 +1005,8 @@
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "release/public-files.txt": {
-      "bytes": 138542,
-      "sha256": "4b7440f5f9722dd69ffee48bf1bb321e3b7717c9af9fceaf7702dda2d56e0513",
+      "bytes": 143327,
+      "sha256": "80a1ebe3e74e44060cd49575f6d9d9b22a4e1be21cef56af345a7fc05331f6b9",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "release/publication.json": {
@@ -1164,6 +1279,191 @@
       "sha256": "c1666b935fca65360d844b1fe8da1aa068c993d5597c3ce029da5d6ae3df4ba2",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
+    "scene-layouts/rgds/gb-oldtv.json": {
+      "bytes": 3185,
+      "sha256": "d72eac1df6457a9f86767bbaf721f58c95082255b0f6ce77b1e39a6e108c8ed8",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/gb-panasonic.json": {
+      "bytes": 3190,
+      "sha256": "ded50a12bd299d85be2dbc662b82dbcfa41044a7ff44c090a536dce219e7f539",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/gb-pvm.json": {
+      "bytes": 3184,
+      "sha256": "98068661819371bc006e68f9e5397ccfd6f3b2d50f238f48ba02b0be39e748fc",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/gba-oldtv.json": {
+      "bytes": 3169,
+      "sha256": "01a0e9e8348fd08fbf3106a04525f8509a86993e7e247d24c1b7df765cf9d476",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/gba-panasonic.json": {
+      "bytes": 3174,
+      "sha256": "b097b0e496611b315e52e535fd4a55de605e4987983645d45c4271b7efd35683",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/gba-pvm.json": {
+      "bytes": 3168,
+      "sha256": "d9dd92fd0aa3d7e017dd774bc708e231eaf3d079cece7f26d8c308dc2d38cbcf",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/gbc-oldtv.json": {
+      "bytes": 3170,
+      "sha256": "eeb81ac1f9c2c77329152506462c4f612527e2e4ced5d99bc0297ce0ebde46f0",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/gbc-panasonic.json": {
+      "bytes": 3175,
+      "sha256": "1440cbdded1b8f447fac40266b3b51dbc64ecb455553d7413fe9e0c0f036c648",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/gbc-pvm.json": {
+      "bytes": 3169,
+      "sha256": "0645adb8f13a120987fc2201ce45049d6e544dd80abd52bff7b4a454afe85c6c",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/home-oldtv.json": {
+      "bytes": 2779,
+      "sha256": "1a5686d6b7b2259be89682032bf62938d306f590d2db782feced720767631805",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/home-panasonic.json": {
+      "bytes": 2784,
+      "sha256": "8fd34d571f27812641d69767cffae79c0e8cdfe8f4286e082d24189adf7e4276",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/home-pvm.json": {
+      "bytes": 2778,
+      "sha256": "8eac98987c5ca5487b4b1189a00f6489ef604e05df842927d98170a81dd407de",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/md-oldtv.json": {
+      "bytes": 3177,
+      "sha256": "cbe88c3c6bf00dc4fa5f18705ae7e85834bd321111a6bf18cc2af8d2fc08a737",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/md-panasonic.json": {
+      "bytes": 3182,
+      "sha256": "e3806ace0b6cc94e58cae6a06b67255168ceb81a1ffc8d306aadec720bc96253",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/md-pvm.json": {
+      "bytes": 3176,
+      "sha256": "e87d1cefe62d621148a98e0a3fd289bc113085c3e9206621a42f8fb23dbe0f3d",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/n64-oldtv.json": {
+      "bytes": 3178,
+      "sha256": "dc37a18581eb32b36db3971763911ef69f9f63d055de8ee725b5ccef750b4f4f",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/n64-panasonic.json": {
+      "bytes": 3183,
+      "sha256": "dac155776e452b6a8f3c7132f40c2b11689811a72e266ad8e5e8d28075a295d4",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/n64-pvm.json": {
+      "bytes": 3177,
+      "sha256": "94e4091179f014bcc18dd2e56a80930edfb3454fb0f9a88ba12558b2479820c8",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/nds-oldtv.json": {
+      "bytes": 3177,
+      "sha256": "6d432d221ca5820759d77c9f79a3fcc607c72f4de00badca1ccae81237cc969e",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/nds-panasonic.json": {
+      "bytes": 3182,
+      "sha256": "ad7662f14d4b92937886d8a8560eed656cef1c1e7524fe0f43e4354b03caa7b8",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/nds-pvm.json": {
+      "bytes": 3176,
+      "sha256": "1e912384df4b8060489dee1fa8cf0db06c3f54c35644907b0590bd230ae5ff59",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/nes-oldtv.json": {
+      "bytes": 3186,
+      "sha256": "d799a9d86de7b03902a65ee15b51883a9f2242069420c5ba753b4f7b5ca25b17",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/nes-panasonic.json": {
+      "bytes": 3191,
+      "sha256": "5c109d1052f09a10ae6d7b44ade4bea8ff54d24ae72f2c2086d55c02d451fec8",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/nes-pvm.json": {
+      "bytes": 3185,
+      "sha256": "495521e504c79dd7f424c3ff528cb2e1e1bfd3e966a47357589a040e4e4633fb",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/pico8-oldtv.json": {
+      "bytes": 3187,
+      "sha256": "c825fe339110d42ab653a119c76f87330dba70d6559f90a74a627f4101a909d0",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/pico8-panasonic.json": {
+      "bytes": 3192,
+      "sha256": "bc47b88ea6ea3d1f3c65974a2a8ccecc8e6b0b01897e388fff21343f9ead1174",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/pico8-pvm.json": {
+      "bytes": 3186,
+      "sha256": "4e15c7469a537592205557dd87186c480360e45b357e98a702ada7aae5fb715c",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/psp-oldtv.json": {
+      "bytes": 3065,
+      "sha256": "da9fa82575b7e3df290dc50d94fce4a4369cd63c5275ad25e9dfd5b414b3c0ce",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/psp-panasonic.json": {
+      "bytes": 3070,
+      "sha256": "1aa264f8bded342815fb1de4203afdc3be430415408bbfcb1fbe87fb29d21bfa",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/psp-pvm.json": {
+      "bytes": 3064,
+      "sha256": "135375f0d5cab71f70ede7048d1184cf948c22db168ed6d5101fcd206aa0b533",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/psx-oldtv.json": {
+      "bytes": 3065,
+      "sha256": "4cb7c8a860a1367d9d6fc03cd302d546706ab306513697f32c6f99bc8e03bcd1",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/psx-panasonic.json": {
+      "bytes": 3070,
+      "sha256": "edb4dcf91167c4f8dad32e4af9a851a49412c07b8e2b7864bdfb060c2eaa18bc",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/psx-pvm.json": {
+      "bytes": 3064,
+      "sha256": "eb936ede4668a973762d4aec83796c2eb27410cffce5d85e7b87cbdd9de99135",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/room.json": {
+      "bytes": 579,
+      "sha256": "af1d3dcf09a93f36320a8f2e43b7bab442430c61169c094490dad02eac24f333",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/snes-oldtv.json": {
+      "bytes": 3187,
+      "sha256": "8470e19b57afbef9c79b1aa7773849095ea4cc08276f5870094cba542e379069",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/snes-panasonic.json": {
+      "bytes": 3192,
+      "sha256": "ea0e6018567659a92ae0e48c8f9e76f5a5deb5a4b864a8bce2aefd89779ca581",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "scene-layouts/rgds/snes-pvm.json": {
+      "bytes": 3186,
+      "sha256": "71522e24d0cc358481f126981302dd3e940a2ce38e19a184c65ad129257ad9c9",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
     "scene-layouts/room.json": {
       "bytes": 1536,
       "sha256": "a6ffc964085eb9027ba66fa563b02d9af01b6e34c6fcdb386575c1975b01a89f",
@@ -1319,6 +1619,11 @@
       "sha256": "65f80da98018a1d6309ca1fd81b6372db248f8cfbd48c1acd500804b117cc207",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
+    "tests/test_pixel_cache.py": {
+      "bytes": 2495,
+      "sha256": "e5298fd7f3b1b794b9ad290b6278ce375a64034c9730e3763bd578de2a6a57ef",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
     "tests/test_prepare_video.py": {
       "bytes": 2131,
       "sha256": "51aa8c2df533154573443e5072c7bb9b5153842ad5a67a1f43f98396eab8b58d",
@@ -1349,14 +1654,19 @@
       "sha256": "7cce728969447f8a91f7dde9fb5bc96cd553df29c6f3460782f87ba253ccdc99",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
+    "tests/test_rocknix_display.py": {
+      "bytes": 1121,
+      "sha256": "c2fae5fd01914c98ad7addf1bb62d40b7dab957a1666ee547249627cc9193e40",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
     "tests/test_room_profiles.py": {
       "bytes": 5169,
       "sha256": "b002d063f7ac5d0e0ff73a956147e35ec583ec2782d5850cb7b783433381db3c",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tests/test_room_upload.py": {
-      "bytes": 7153,
-      "sha256": "05e3dc7c81d557d49da6f7e281e5ae8c3293e7787dabd7f12d58131156811189",
+      "bytes": 8039,
+      "sha256": "2977f92ffe94a8a55d8902263d805befa73085e0830136541e7c917e063e3cd3",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tests/test_scene_editor.py": {
@@ -1365,8 +1675,8 @@
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tests/test_session_data.py": {
-      "bytes": 2863,
-      "sha256": "bf1de7154918fe02f7b1b01bbb74ea53b53a5e1f28f8c60c4c577c453813cf6b",
+      "bytes": 3688,
+      "sha256": "e7277c3a89d4e4d6d79cab874a49afd01abf586e315797434f32ba0ea24222ca",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tests/test_skraper_preset.py": {
@@ -1390,8 +1700,8 @@
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tests/test_slotted_package.py": {
-      "bytes": 2988,
-      "sha256": "21ae5c55d1bb4e406b2710a5d1dd66ba3cf87fce736c281c19a4a343e65b9451",
+      "bytes": 3690,
+      "sha256": "863db7e4969d85c3ad2cf5c1bed77ae3fe5999849ef419704ab79eb3cd0560ab",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tests/test_slotted_standalone.py": {
@@ -1400,8 +1710,8 @@
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tests/test_slotted_trial.py": {
-      "bytes": 4898,
-      "sha256": "967412b85acfb844a8d0cf28d66f4249bbba3461ab028329d8946f13835198d4",
+      "bytes": 9551,
+      "sha256": "a76e6f0570ae3afeb61680133a140fd2fb511ce9571447ede7e9dbe9d1c6db53",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tests/test_small_tv_layout.py": {
@@ -11480,8 +11790,8 @@
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/dev/session_data.py": {
-      "bytes": 6966,
-      "sha256": "316ac195ec0b9dfddadcdad3b82ffd564ebeb97e50d82f456d5cb3473139c4c2",
+      "bytes": 7366,
+      "sha256": "b11fbfb9e93e4cf6e12b2f1741811a7f0b6e24571715f0eb08751ea6d1f81206",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/dev/skraper_stage.py": {
@@ -11520,8 +11830,8 @@
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/apply.py": {
-      "bytes": 51499,
-      "sha256": "9ba2d2737794f4abfce155f4fc1d8bfcf97fc67b8d5d6ed3c91445e67bf61ce0",
+      "bytes": 66981,
+      "sha256": "d56b94ce5f89db890b2f8cf47edca79e6bd8ae8e35dd571fed536fdce4c6d327",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/build.sh": {
@@ -11532,6 +11842,11 @@
     "tools/frontend/build_helper.py": {
       "bytes": 2015,
       "sha256": "c09f51570cabd26071c59bf1d28417845064d4976cfe49c3710d176dc5da7c71",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/build_rocknix.py": {
+      "bytes": 5322,
+      "sha256": "8f8e81570b472e6eafb55279d8a206a4cbdc898f9004ff3845734095561ebd11",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/cmake/FindPulseAudio.cmake": {
@@ -11549,14 +11864,59 @@
       "sha256": "aa7be936b3e178fda9b16c0762d90ba6ae59879d2b8e7a05694929493f1f0a1e",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
+    "tools/frontend/idle_patch.py": {
+      "bytes": 9859,
+      "sha256": "86ce5707ea6b9957f8d8a09c6263d5415644a6b1e2c93cef0d757e737983f14d",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/overlay/es-app/src/components/SlotAssetPool.h": {
+      "bytes": 1394,
+      "sha256": "74a41987f665f8eaccb92284677d5c871c18d32fdf2ba89f9e0f158b5922ca6a",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/overlay/es-app/src/components/SlotControls.h": {
+      "bytes": 811,
+      "sha256": "3e0a6b0757ef1f537eee69acf6f399bb386ba385fbd8593bc04e5b05c6f4db7f",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/overlay/es-app/src/components/SlotDecodeQueue.h": {
+      "bytes": 7576,
+      "sha256": "ee08632efe945f54bb840240d6442d692278fc1c9247b0141aa1a38de28d7c16",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/overlay/es-app/src/components/SlotDisplayProfile.h": {
+      "bytes": 950,
+      "sha256": "1421369ac04fb2e429d792c6ddf17e00431e780bf5952c0c5c78ec032d7f92b2",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/overlay/es-app/src/components/SlotDockCameras.inc": {
+      "bytes": 7292,
+      "sha256": "a1886c006412e28abbb60f3c6a31155c5c39fa11188b0e1a7e823bf181302549",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/overlay/es-app/src/components/SlotFramePacer.cpp": {
+      "bytes": 3841,
+      "sha256": "65900350a19d7981cbf5e7e0ad00472d93bb6f5b48786b0a31c26441302c3181",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/overlay/es-app/src/components/SlotFramePacer.h": {
+      "bytes": 261,
+      "sha256": "a1f0c349c49cb22d672fd12ce82b4a3bf0b29f97f3a68d93a524464cdb2a9c87",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/overlay/es-app/src/components/SlotGpuTiming.h": {
+      "bytes": 1346,
+      "sha256": "11f8be573dc077df0792a1e54b13a430d77ea9a24f24078b0f6342b422378083",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
     "tools/frontend/overlay/es-app/src/components/SlotHome.cpp": {
-      "bytes": 9661,
-      "sha256": "81a2dc9cc8c67647ed0bddf569359087ad182c8f2ab90483c9438bf9dc6e083c",
+      "bytes": 11507,
+      "sha256": "eacea94b44fa5ebed9776f731bcd2ad122f40b264227eb206dd83e5d2686255e",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/overlay/es-app/src/components/SlotHome.h": {
-      "bytes": 1457,
-      "sha256": "7177da76634be53f792c1146d8d7c11b0bea8d6e3820faf75f96ce45adb3637d",
+      "bytes": 1733,
+      "sha256": "c37d62de855fb4972c98f67edae72d44f2e7ddba8592e49bf4a50e58cb4b2c53",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/overlay/es-app/src/components/SlotHomeLayout.h": {
@@ -11567,6 +11927,21 @@
     "tools/frontend/overlay/es-app/src/components/SlotHomeProfile.h": {
       "bytes": 5640,
       "sha256": "2f34dac7d09ac1bbc74d29171f6cf5bf50bf58b2e01414e5449b444b76bcc1e9",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/overlay/es-app/src/components/SlotImageFootprint.h": {
+      "bytes": 1958,
+      "sha256": "735b44aee548c09105d332a6aad1c427884c5a0f7a2820c0c8086ec15d8a5931",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/overlay/es-app/src/components/SlotLabelCache.h": {
+      "bytes": 2699,
+      "sha256": "9a74605ea42e362882f056c4eef288b5d4ee86a137f24bfd1cda1b0b630979db",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/overlay/es-app/src/components/SlotLabelPaths.h": {
+      "bytes": 718,
+      "sha256": "bdfb22eb10fc6e86df988e17b40a73f430ea4ab735696e2bf0027071e3e78dfb",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/overlay/es-app/src/components/SlotLaunchGuard.h": {
@@ -11594,24 +11969,44 @@
       "sha256": "a3d4c3ce41bd8ca4f4f9788624d464a12549b1dc64cdecc7bff1efbe313fa754",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
+    "tools/frontend/overlay/es-app/src/components/SlotPixelCache.h": {
+      "bytes": 4424,
+      "sha256": "0b8a5a33a35724791510cf4b973df844dfa104bf5d08a217367b3c73270f3524",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/overlay/es-app/src/components/SlotPngDecode.cpp": {
+      "bytes": 3960,
+      "sha256": "beb517729cb50c4771984f91c1471d83b6500f6d1a9886993fcd2b044af1141d",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/overlay/es-app/src/components/SlotPngDecode.h": {
+      "bytes": 381,
+      "sha256": "abbd8201145245aab2fdb88556fc69e9964260dda1e98bedbf921aa1caecc217",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
     "tools/frontend/overlay/es-app/src/components/SlotPresentation.cpp": {
-      "bytes": 63306,
-      "sha256": "b9980d836cb9f94e4bcc6c9697450ff1732c3fb480b697d8c6d786587d6154d2",
+      "bytes": 69065,
+      "sha256": "08f0a4c5b6ec3d582dcf2ead9dda3454028151422ada45891380885b2ceb063d",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/overlay/es-app/src/components/SlotPresentation.h": {
-      "bytes": 7054,
-      "sha256": "8fe657aed00a38374cdf3a687261f1281264352be1974ed4e7cb3de25e90aeb6",
+      "bytes": 7658,
+      "sha256": "972122b3e138eaf1256b3bf5dc22ca6e24698c5cc650d5e5a0a3daaea6814395",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/overlay/es-app/src/components/SlotResourceBudget.h": {
+      "bytes": 2399,
+      "sha256": "16d188adc78f26e3be53bda41aa5b3f97c51695d2533004d7baed3b720d53d08",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/overlay/es-app/src/components/SlotRoomHost.cpp": {
-      "bytes": 16373,
-      "sha256": "d9eba2d279ddb543afa04e341c408562cc2a9e9407254d9e5f5ce51d5d738577",
+      "bytes": 25104,
+      "sha256": "93c0e46d489eaaabe62980947fd5659765928b3d9ca31aef27ab47588280d668",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/overlay/es-app/src/components/SlotRoomHost.h": {
-      "bytes": 1230,
-      "sha256": "5a8988371e3e11c9cb1aa0921f61d72ce454d593cb3be092e66fd73f6284cad9",
+      "bytes": 1371,
+      "sha256": "fd7423a203cbe5723e9c766abf79fabebecfc27d75dfbd9784a6ff0c76d7f7be",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/overlay/es-app/src/components/SlotRoomRoutes.cpp": {
@@ -11630,8 +12025,8 @@
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/overlay/es-app/src/components/SlotRoomWorld.inc": {
-      "bytes": 10173,
-      "sha256": "1191ed90a8eb7c812cab90f70ccde73af087662301a7fc4eb38840860509bfed",
+      "bytes": 10129,
+      "sha256": "0d076af110aa1f2195d64eb8131cea12b323711dc6886908c3ff381d69c65b9d",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/overlay/es-app/src/components/SlotSceneCamera.h": {
@@ -11664,6 +12059,11 @@
       "sha256": "1ec781ee1978b6f3a6d513030ef545ecfdf2eeb14ccadfc40292a9fe280ba2fe",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
+    "tools/frontend/overlay/es-app/src/components/SlotShelfCard.h": {
+      "bytes": 607,
+      "sha256": "da73e49fc1b5a552e46436bfac060187eb732615d945d5a3db9289ae8ffad71f",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
     "tools/frontend/overlay/es-app/src/components/SlotSpatialNavigation.h": {
       "bytes": 5160,
       "sha256": "8b235768d0c527f6bcf89ba1803d9a0c1c4be304152fca1cf7f87f534c4f3f9d",
@@ -11680,13 +12080,13 @@
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/overlay/es-app/src/components/SlotTabletop.cpp": {
-      "bytes": 132076,
-      "sha256": "2fc9b5f6d3218e49386f5b3d52855315cf8a80af172bb588bc32520009d7dc55",
+      "bytes": 167322,
+      "sha256": "2efb1a7ce8b54c5e576916583a10dff1d78231595e3b1050fbd4492cc597a32e",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/overlay/es-app/src/components/SlotTabletop.h": {
-      "bytes": 7155,
-      "sha256": "17b5bf9fa1f9eabedc91a885c13dfd06169f2d17acf7040eecaf92d9b92d34b0",
+      "bytes": 8104,
+      "sha256": "24751a89d82f8b9bc96bc0a0d1b2440f65611336fc9be892118efe6b207f1761",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/overlay/es-app/src/components/SlotTabletopLayout.h": {
@@ -11700,8 +12100,8 @@
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/overlay/es-app/src/components/SlotTabletopStream.inc": {
-      "bytes": 47957,
-      "sha256": "f2904d3fea659fccab0035f46e71324e9979793ed52e9bea373ee52d59b0bc3e",
+      "bytes": 53496,
+      "sha256": "08bc8f49f78f82decf86661d5f167c8043b33c04cbd83382055c1aed70ce4aa4",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/overlay/es-app/src/components/SlotTelevision.h": {
@@ -11710,13 +12110,13 @@
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/overlay/es-app/src/components/SlotThemeRoot.h": {
-      "bytes": 1276,
-      "sha256": "d8487a05dbb2b5cfa0abfc009da5796bf98879a734208a24142827968880ae8b",
+      "bytes": 1306,
+      "sha256": "86c61e3946f9a1ceb17aeb5b87a07eeab247816af7e006998fd3ee478f3c012e",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/overlay/es-app/src/components/SlotUploadContext.h": {
-      "bytes": 2328,
-      "sha256": "c312a48ef6a607f774287bfaff74ae6836f65b12c8b93d0c8fdaa2c7f8e80d7f",
+      "bytes": 2689,
+      "sha256": "157b5312f1cdbf96d1ab7cf9cd9f48135db1706924199eacc73845a7371c9db7",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/overlay/es-app/src/components/SlotVoxel.h": {
@@ -11734,9 +12134,49 @@
       "sha256": "c48b11588ecf22dd788b19650b728f86256ccae251f03a115e0ec7f0948887f9",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
+    "tools/frontend/overlay/es-app/src/components/third_party/wuffs/LICENSE-APACHE": {
+      "bytes": 10174,
+      "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/overlay/es-app/src/components/third_party/wuffs/README.md": {
+      "bytes": 687,
+      "sha256": "ab426968ad1f69553caf0e276e1b0b512d05cca8f8a86df894a4f9df1e7f0a17",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/overlay/es-app/src/components/third_party/wuffs/wuffs-v0.3.c": {
+      "bytes": 1825606,
+      "sha256": "8295f8cc851c6bc8bf6bd1720623372c6983a8c6dbd2875c5aace259d4b3c5d3",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/overlay/es-core/src/SlotFrameActivity.h": {
+      "bytes": 1486,
+      "sha256": "385f1222bffc2b55d7cf224a5a41ffb9333459fb049ba6b98e66f4d219336d65",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/overlay/es-core/src/SlotFrameWake.h": {
+      "bytes": 182,
+      "sha256": "c2e9d818394209a08c5bf64b4375b83d8c3efd0120de9b9cf4f4b4bdd4c549fb",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
     "tools/frontend/overlay/es-core/src/SlotRoomTiming.h": {
-      "bytes": 732,
-      "sha256": "e93b680468d17c0beb5299b76871cc67462df90115447aa5c83db4d0660edb97",
+      "bytes": 2019,
+      "sha256": "1ad45c42fe21e93ab120f5021e1deb55e2d2af405f5d1b2be4b9653f2a343711",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/overlay/es-core/src/SlotStatusRead.h": {
+      "bytes": 797,
+      "sha256": "a914ec4a590080d5ac07e1f3524da8ad1c4af87d974a60b5161aefe4887adbdd",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/overlay/es-core/src/SlotStatusSnapshot.h": {
+      "bytes": 1779,
+      "sha256": "2423a486b6f55f0a39eca20751344295c885982da67c40463ed97ddb49fdaa6d",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/overlay/es-core/src/SlotWatcherDiagnostics.h": {
+      "bytes": 955,
+      "sha256": "c43f316daf7185cf47c556d09ccee5a54880de2aebe89b1df906655a346d32da",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/overlay/es-core/src/components/SlotVideo.h": {
@@ -11754,6 +12194,11 @@
       "sha256": "59dbc5addfd16df3560b412cc2cb293692323c16ca45fc202b82ab44331ad13a",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
+    "tools/frontend/pixel_cache.py": {
+      "bytes": 2921,
+      "sha256": "2fd8aa63d0c7d8be1c5a9df07503d2d8631bdcfd7feba6b35f30c8ea1a9041bc",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
     "tools/frontend/prepare_build.py": {
       "bytes": 9764,
       "sha256": "4ecc09b70e3d55d6394fd04281947824ad7642f4a52b1d9d857bac2fbd5f06fc",
@@ -11769,9 +12214,29 @@
       "sha256": "03120b585c2a45d50892e1833a5b6475f9fc2ae6929e038df6d51e6ab1eacccb",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
+    "tools/frontend/rocknix_patch.py": {
+      "bytes": 3153,
+      "sha256": "d89501fda4e67377529b8b468b36811b5627ca51d04f9c0f0e67f8a5b15b4511",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/room_paint_patch.py": {
+      "bytes": 4276,
+      "sha256": "f4154b984b939e70cb9285bcdffdd24325fc0ee837b12eb2133220947fedf58b",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/status_patch.py": {
+      "bytes": 5743,
+      "sha256": "95b355cbe6991f2b58dcf58b3c94362ed7a073335eb2691592928477571c2378",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
     "tools/frontend/tests/SlotPng.h": {
       "bytes": 4822,
       "sha256": "d6c7c7558caa5822cce0a2090af3b921728ef4cf199f159ef1b49be089ba8d4d",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/tests/asset_pool.cpp": {
+      "bytes": 1778,
+      "sha256": "511496c936ff858da581b8c00c641ea263871162f82e1573249320d54627d9ab",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/tests/build_device_probe.sh": {
@@ -11799,9 +12264,29 @@
       "sha256": "6852d03128554c55107ccdc638ab59e16d9bb5db3ac48f92118c920332ca53a9",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
+    "tools/frontend/tests/decode_queue.cpp": {
+      "bytes": 5267,
+      "sha256": "b9e438107393dd813fd89d4d36e1dd25c6ab62df3a190975b7567234b5c23095",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/tests/display_profile.cpp": {
+      "bytes": 728,
+      "sha256": "9217f4f8ca7494afee02ad956fccdbcf470b2e83206715799309a2f12ce369ea",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/tests/frame_activity.cpp": {
+      "bytes": 1956,
+      "sha256": "089b8aaa25cda266f483426f25ac1097494a78026a6860973f6f2045d7bafb10",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
     "tools/frontend/tests/frames.sh": {
       "bytes": 578,
       "sha256": "3e9ca75fb915ba5b1630297784ea01783a27e2fffa8da60d99f73f0594d1b538",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/tests/gpu_timing.cpp": {
+      "bytes": 1840,
+      "sha256": "1b7f5ba1f6836da008a562470071ff8bcb5b64c8a0cd9ff2f036a8f0e476eaef",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/tests/home_layout.cpp": {
@@ -11834,9 +12319,24 @@
       "sha256": "fc00813b5f6fbfdc84624aececee48ba478a633c0465c511660289c6a1ec3c7c",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
+    "tools/frontend/tests/image_footprint.cpp": {
+      "bytes": 1233,
+      "sha256": "c22cfef5d1640da58bab9c0b17366e7d83ae6c246e80ea598f9ca7b5c2d57091",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
     "tools/frontend/tests/input.py": {
       "bytes": 13171,
       "sha256": "a346f1d73e4b409f9ff795c771389feee67fe1a35344099393a91fd260ca7cb7",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/tests/label_cache.cpp": {
+      "bytes": 2471,
+      "sha256": "ac554ce0ef231538a020a2e535e387a5c2341a82316105cfecf3a3fafe8799f4",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/tests/label_paths.cpp": {
+      "bytes": 628,
+      "sha256": "996cbc4020db44df15765d4f8b84c7347b9c8343ea5a8f09702154329a3f33b3",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/tests/local_profile.py": {
@@ -11874,9 +12374,24 @@
       "sha256": "90d332a4a567e57ed7c6752b5b83b1edbaac679d7fc5a8e38af6172623f52f1f",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
+    "tools/frontend/tests/pixel_cache.cpp": {
+      "bytes": 2585,
+      "sha256": "4d433103c67a03516dea10c00039158768ec28d4965c55938e9645d68711ad9d",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
     "tools/frontend/tests/png_decode_check.cpp": {
       "bytes": 4049,
       "sha256": "f64bd3706d4f11dde7e16f9c0a7d93c72c45b8daabd8215964078b76297aba4b",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/tests/resource_budget.cpp": {
+      "bytes": 2800,
+      "sha256": "822f10886078c37039f478813e7d75faa2c7a38c03a06a713d2dad93b0d31882",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/tests/room-asset-pool-script.txt": {
+      "bytes": 363,
+      "sha256": "80f104c3727475efb300f44556adf24587322639c4e8883d2753e8c3067138ca",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/tests/room-collections-script.txt": {
@@ -11915,8 +12430,8 @@
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/tests/room_driver.inc": {
-      "bytes": 6405,
-      "sha256": "645c6e2d3ad3730993c69aaca9a248001ba4018ac99885d4b530a63fc39fa394",
+      "bytes": 7107,
+      "sha256": "8f9f9c5538b0e4d79e760a1d03c9803e1dfc78a902c5adda8e18e8e5e41fa0d2",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/tests/room_fixture.py": {
@@ -11940,8 +12455,8 @@
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/tests/run_room_checks.sh": {
-      "bytes": 800,
-      "sha256": "c28a2f237a4be178f9e946f764cd742f7b3fa497be8d83076e88f1042a0a8c18",
+      "bytes": 3165,
+      "sha256": "53a0bb39cca184965de3ba1a2e27450deebfa4356264e9095f5dab67142ff4c6",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/frontend/tests/run_room_host.sh": {
@@ -11979,6 +12494,16 @@
       "sha256": "9c3eee8304e560953a5f9855d163f07228aa00acd0789e4f19ef5ff0dd0bb849",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
+    "tools/frontend/tests/status_snapshot.cpp": {
+      "bytes": 2097,
+      "sha256": "4d41aa96457e7d3cf9e4db8ee204ae36ab7554e06c56127299884a4b430f1783",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/frontend/tests/status_widgets.inc": {
+      "bytes": 5303,
+      "sha256": "eb3dade00ba10befbf3ceecfbfe6a1b87b226e23c352003fc12547fb8bca3c15",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
     "tools/frontend/tests/system_flight.cpp": {
       "bytes": 10168,
       "sha256": "3343105cb295ff1b7f68fc4a722a5b2ddd421f802f687d4da7b8be9e2f4e88a4",
@@ -12007,6 +12532,46 @@
     "tools/maintenance/storage_cleanup.py": {
       "bytes": 9833,
       "sha256": "3591c0805633155e3180baf064c7ac77efa890aec74ebdda4faf59f1e05f40e3",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/platforms/rocknix/configure.py": {
+      "bytes": 2415,
+      "sha256": "66c9fae54a6526e5fba2b234238c8119c745b2ed6361242602f939e607e4ee2c",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/platforms/rocknix/display.py": {
+      "bytes": 3335,
+      "sha256": "91876cf428df4172e2e100bed3d186045acf1379847f2a7b84724dad02eacac3",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/platforms/rocknix/install-staged.py": {
+      "bytes": 2781,
+      "sha256": "a63287e97406ae671cc4f09356f5b1efa7cf670ed95817eaab51c63d5b584231",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/platforms/rocknix/measure.py": {
+      "bytes": 2183,
+      "sha256": "5a1ddc5e10a4da9c435483fa2668f369df669b667256343c241c05ef884593fc",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/platforms/rocknix/session.py": {
+      "bytes": 1072,
+      "sha256": "51adfa1e1a13c20fb9d8491d1b51b71e21a5ef6080260f5bc01cf0e18afe6ca6",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/platforms/rocknix/shelf_labels.py": {
+      "bytes": 4248,
+      "sha256": "d5ecf67ebbae9a85c25ff8600bd0fa25545f0d624d8c4fb991cc83e28fe6e3a2",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/platforms/rocknix/start-slotted.sh": {
+      "bytes": 1031,
+      "sha256": "aba177920a2cc39298cffae50993a0c603e5bb2ad04e1c1bb651deece6dbf96a",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/platforms/rocknix/stock-frontend.sh": {
+      "bytes": 360,
+      "sha256": "49b15643d586c75db766458ad1c89de936c5b6f0e1b949e89c1a002424cd4784",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/publication/__init__.py": {
@@ -12180,8 +12745,8 @@
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/slotted/device_trial.py": {
-      "bytes": 15113,
-      "sha256": "d260436494987c485146cb1d4b45a9b37ba6dde91d24554747f5744ef987d8f4",
+      "bytes": 24027,
+      "sha256": "f4e315b6141e123be1bc6ef9e22a065d0382df171cb401979ffb7896fa80768b",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/slotted/install.py": {
@@ -12190,8 +12755,8 @@
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/slotted/package_candidate.py": {
-      "bytes": 3245,
-      "sha256": "32bfd66b9512ef5d74e1165a9767fbb8a248ca9a3c065e23435c8892110b6297",
+      "bytes": 3511,
+      "sha256": "fe20b173580f17f0d2b82ab4436ed8567322dceaa1f6a603e077c6aae922f5b2",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/slotted/runtime.py": {
@@ -12205,8 +12770,8 @@
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/slotted/trial.py": {
-      "bytes": 5776,
-      "sha256": "f9011bcc041be7c4aa7a9fa39c44763e48a0144119b88eb89471e1602e389209",
+      "bytes": 10398,
+      "sha256": "ae88dc24223ba5a9b1b8709de5fe0a0177fd3d1c2f3385312c56004737a89331",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/slotted/ui_checks.py": {
@@ -12285,8 +12850,8 @@
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/tabletop/editor/profiles.py": {
-      "bytes": 2309,
-      "sha256": "b78b01db3f1ff3a12f146602530b861739cebc6ba54fe322dc3220796e011e5a",
+      "bytes": 2353,
+      "sha256": "4e4ab6590bb46d530e33df430bad75e2e75dd616047337b44a0083592b2af35e",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/tabletop/editor/room.html": {
@@ -12300,8 +12865,8 @@
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/tabletop/editor/room.py": {
-      "bytes": 12591,
-      "sha256": "9042cfa0661b4e747cf4f6fb2e5b2192b2210fbbaa9c6eaf1acbe0701c386779",
+      "bytes": 12618,
+      "sha256": "df2fa50a8cbafb60a3a07d3f52ac71fd848df98494af21748301f36f92be757f",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/tabletop/editor/server.py": {
@@ -12345,8 +12910,8 @@
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/tabletop/editor/upload.py": {
-      "bytes": 19316,
-      "sha256": "fbb38d7182a0322d66401c2054eb59e197074a98bdecb11700abb87d43a27237",
+      "bytes": 19325,
+      "sha256": "d16d042c46debaf447014f8819121225fed47031eeed97a4e7cd8e85980d0351",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/tabletop/editor/view-depth.js": {
@@ -12384,6 +12949,11 @@
       "sha256": "9b2acc50993a82c098fb009af24bb47c1fd5a716b7959a5844a25a16890720be",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
+    "tools/tabletop/pixel_room_textures.py": {
+      "bytes": 3320,
+      "sha256": "04a3b3c3f996002cf0118b4c1e5ca79f5c3fcf79ca444e67cad0f1f1a9047823",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
     "tools/tabletop/prepare_assets.py": {
       "bytes": 9487,
       "sha256": "46e502dfa050b3d293857779e18fea4b4f76a128964338a38b3fc2318f18746f",
@@ -12407,6 +12977,11 @@
     "tools/tabletop/relink_probe.cpp": {
       "bytes": 3501,
       "sha256": "f09a7ec09245e11d00066eb13307a4e94d9a06d5d2bf29e0d9d8457b9efde609",
+      "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
+    },
+    "tools/tabletop/rgds.py": {
+      "bytes": 7794,
+      "sha256": "96acc6a48a4be9d63768143f3fadc075a7526a3295958d759ddf43702fc1ea0f",
       "licenseContext": "LICENSE_SCOPE.md; CREDITS.md"
     },
     "tools/tabletop/run_switch_research.py": {
@@ -12859,8 +13434,8 @@
       "sha256": "9309396b948ac6e19dc113ad6060a6e308d93b2a0f9dc90094345597739745fc"
     },
     "UPLOAD_PATHS.txt": {
-      "bytes": 142700,
-      "sha256": "672eea1a05ee5b3a13889be8934b64036843acc239e0ba9ee582bef4d6f09076"
+      "bytes": 147574,
+      "sha256": "fbbd72f205c92c11ebc69c495361e1d0d21f5e790a55a1dc64cb3e30cc1108dd"
     }
   }
 }
